@@ -1,11 +1,14 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <NeutralLanguage>en-US</NeutralLanguage>
-    <TargetFrameworks>net462;netstandard2.0;netstandard2.1;net8.0;net10.0</TargetFrameworks>
+    <TargetFrameworks>netstandard2.1;net8.0;net10.0</TargetFrameworks>
 
     <AssemblyOriginatorKeyFile>Jint.snk</AssemblyOriginatorKeyFile>
     <SignAssembly>true</SignAssembly>
     <IsPackable>true</IsPackable>
+    <PackageId>Mono.Jint</PackageId>
+    <VersionPrefix>4.18.2</VersionPrefix>
+    <VersionSuffix>mono-shared-runtime</VersionSuffix>
 
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -33,7 +36,36 @@
 
   </PropertyGroup>
 
-  <PropertyGroup Condition=" '$(TargetFramework)' != 'net462' and '$(TargetFramework)' != 'netstandard2.0' ">
+  <!-- The revision identifies the checkout; the source digest also distinguishes local edits.
+       Use the same inputs for every target framework and for pack's outer build. -->
+  <Target Name="SetSharedRuntimeVersion"
+          BeforeTargets="GetAssemblyVersion;_GetProjectVersion;GenerateNuspec;_GetOutputItemsFromPack"
+          DependsOnTargets="InitializeSourceControlInformation">
+    <Error Condition="'$(SourceRevisionId)' == ''"
+           Text="A source revision is required. Build from a Git checkout or supply SourceRevisionId for a source archive." />
+    <ItemGroup>
+      <_SharedRuntimeVersionSource Include="**/*;../Jint.SourceGenerators/**/*.cs;../Jint.SourceGenerators/Jint.SourceGenerators.csproj;../Directory.Build.props;../Directory.Packages.props;../global.json;../README.md"
+                                   Exclude="obj/**;bin/**;../Jint.SourceGenerators/obj/**;../Jint.SourceGenerators/bin/**" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SharedRuntimeVersionSource)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_SharedRuntimeSourceHashes" />
+    </GetFileHash>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)shared-runtime-version.inputs"
+                      Lines="@(_SharedRuntimeSourceHashes->'%(Identity)=%(FileHash)')"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <GetFileHash Files="$(IntermediateOutputPath)shared-runtime-version.inputs" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_SharedRuntimeSourceHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <VersionSuffix>mono-shared-runtime.g$(SourceRevisionId).s$(_SharedRuntimeSourceHash.Substring(0, 16).ToLowerInvariant())</VersionSuffix>
+      <Version>$(VersionPrefix)-$(VersionSuffix)</Version>
+      <PackageVersion>$(Version)</PackageVersion>
+      <InformationalVersion>$(Version)</InformationalVersion>
+    </PropertyGroup>
+  </Target>
+
+  <PropertyGroup>
     <DefineConstants>$(DefineConstants);SUPPORTS_WEAK_TABLE_ADD_OR_UPDATE;SUPPORTS_WEAK_TABLE_CLEAR;SUPPORTS_ASYNC_DISPOSE</DefineConstants>
   </PropertyGroup>
 
