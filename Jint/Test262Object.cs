@@ -99,6 +99,8 @@ internal static class Test262Object
             variableEnvironment: realm.GlobalEnv,
             privateEnvironment: null,
             realm: realm,
+            invocationScope: null,
+            bindingMode: GlobalBindingMode.Lexical,
             function: null,
             // The harness scripts pushed via engine.Evaluate below carry their own strictness.
             strict: false);

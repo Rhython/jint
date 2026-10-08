@@ -24,6 +24,7 @@ public sealed partial class ScriptFunction
         JsCallArguments arguments,
         HostContinuationFrame parentFrame)
     {
+        ValidateInvocationScopeForCall();
         if (!CanUseHostContinuation)
         {
             Throw.Error(
@@ -54,6 +55,7 @@ public sealed partial class ScriptFunction
     /// </summary>
     internal JsValue ResumeHostContinuation(HostContinuationFrame frame)
     {
+        ValidateInvocationScopeForCall();
         if (!ReferenceEquals(frame.Function, this)
             || !ReferenceEquals(frame.Definition, _functionDefinition)
             || frame.FunctionState is null)

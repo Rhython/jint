@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using Jint.Extensions;
 using Jint.Native;
 using Jint.Native.Function;
+using Jint.Runtime.Continuations;
 
 #pragma warning disable IL2072
 #pragma warning disable IL3050
@@ -111,8 +112,41 @@ internal sealed class DelegateWrapper : Function
     protected internal override JsValue Call(JsValue thisObject, JsCallArguments arguments)
     {
         _engine._stackGuard.EnsureNativeStackHeadroom();
-
+        GetScopedHostContinuationAdapter(hostFrame: null);
         return Invoke(BindArguments(arguments));
+    }
+
+    internal JsValue CallWithHostContinuation(
+        JsValue thisObject, JsCallArguments arguments, HostContinuationFrame hostFrame)
+    {
+        _engine._stackGuard.EnsureNativeStackHeadroom();
+        var adapter = GetScopedHostContinuationAdapter(hostFrame);
+        return Invoke(BindArguments(arguments), adapter, hostFrame);
+    }
+
+    private HostAwaitableAdapter? GetScopedHostContinuationAdapter(HostContinuationFrame? hostFrame)
+    {
+        if (_engine.InvocationScopeInput is null || !HostAwaitableAdapter.IsAwaitableReturnType(_d.Method.ReturnType))
+        {
+            return null;
+        }
+        var run = _engine.ActiveHostContinuationRun;
+        if (run is null || hostFrame is null || !ReferenceEquals(hostFrame.Run, run)
+            || !ReferenceEquals(_engine.ExecutionContext.Suspendable, hostFrame)
+            || hostFrame.IsSuspended || run.IsCompleted)
+        {
+            Throw.Error(_engine,
+                "A declared asynchronous CLR delegate requires a direct scoped host-continuation call. Synchronous entries and native callbacks cannot start the operation.");
+        }
+        run!.VerifyOwnerThread();
+        hostFrame!.VerifyEffectAllowed();
+        var adapter = HostAwaitableAdapter.ForReturnType(_d.Method.ReturnType);
+        if (adapter is null || adapter.ReturnsJavaScriptValue)
+        {
+            Throw.TypeError(_engine.Realm,
+                "An implicit asynchronous CLR delegate must return a supported awaitable of CLR data. Use an explicit host-continuation result converter for JavaScript values.");
+        }
+        return adapter;
     }
 
     /// <summary>
@@ -155,7 +189,7 @@ internal sealed class DelegateWrapper : Function
     internal override JsValue CallFast(JsValue thisObject, JsValue arg0, JsValue arg1)
     {
         _engine._stackGuard.EnsureNativeStackHeadroom();
-
+        GetScopedHostContinuationAdapter(hostFrame: null);
         var parameterMetadata = _metadata.Parameters;
         var count = parameterMetadata.Length;
         if (count == 0)
@@ -353,7 +387,7 @@ internal sealed class DelegateWrapper : Function
         Throw.NoMatchingMethod(Engine, method.DeclaringType ?? _d.GetType(), method.Name, arguments, [new MethodDescriptor(method)]);
     }
 
-    private JsValue Invoke(object?[] parameters)
+    private JsValue Invoke(object?[] parameters, HostAwaitableAdapter? adapter = null, HostContinuationFrame? hostFrame = null)
     {
         object? result;
 #if NET8_0_OR_GREATER
@@ -383,7 +417,7 @@ internal sealed class DelegateWrapper : Function
             throw;
         }
 
-        return CompleteHostCall(result);
+        return CompleteHostCall(result, adapter, hostFrame);
     }
 
 #if NET8_0_OR_GREATER
@@ -431,8 +465,15 @@ internal sealed class DelegateWrapper : Function
         Throw.MeaningfulException(Engine, exception as TargetInvocationException ?? new TargetInvocationException(exception));
     }
 
-    private JsValue CompleteHostCall(object? result)
+    private JsValue CompleteHostCall(object? result, HostAwaitableAdapter? adapter = null, HostContinuationFrame? hostFrame = null)
     {
+        if (adapter is not null)
+        {
+            var operation = hostFrame!.Run.BeginOperation(adapter.Observe(_engine, result), adapter.ConvertResult);
+            hostFrame.SetPendingOperation(operation);
+            Engine.CheckAmortizedConstraintsAtHostBoundary();
+            return Undefined;
+        }
         // an awaitable result must reach promise conversion before a constraint can throw,
         // so that the in-flight Task gets a continuation attached and is never left unobserved
         var returnValue = IsAwaitable(result)

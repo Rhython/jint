@@ -112,7 +112,7 @@ internal struct SlotLocationCache
     {
         // A struct cache cannot register its storage with the slice cleanup list. Decline
         // while a host run is executing so it cannot retain a run's environment afterward.
-        if (engine.ActiveHostContinuationRun is not null)
+        if (engine.ActiveHostContinuationRun is not null || engine.InvocationScopeInput is not null)
         {
             slotEnv = null!;
             slotIndex = -1;

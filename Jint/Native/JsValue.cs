@@ -146,11 +146,14 @@ public abstract partial class JsValue : IEquatable<JsValue>
             return false;
         }
 
+        var iteratorConsumer = realm.GlobalObject.Engine;
+        InvocationScopeProfile.ValidateCallable(iteratorConsumer, (JsValue) method);
         var iteratorResult = method.Call(this, Arguments.Empty) as ObjectInstance;
         if (iteratorResult is null)
         {
             Throw.TypeError(realm, "Result of the Symbol.iterator method is not an object");
         }
+        InvocationScopeProfile.ValidateValue(iteratorConsumer, iteratorResult);
 
         // GetIteratorFromMethod step 3 (GetIteratorDirect steps 1-2) reads `next` off what @@iterator returned, once,
         // and builds the record around it. A built-in iterator instance is adopted as the record directly — its native
@@ -438,6 +441,8 @@ public abstract partial class JsValue : IEquatable<JsValue>
     /// </summary>
     internal static ICallable? GetMethod(Realm realm, ObjectInstance target, JsValue receiver, JsValue p)
     {
+        var consumer = realm.GlobalObject.Engine;
+        InvocationScopeProfile.ValidateValue(consumer, target);
         var jsValue = target.Get(p, receiver);
         if (jsValue.IsNullOrUndefined())
         {
@@ -449,6 +454,7 @@ public abstract partial class JsValue : IEquatable<JsValue>
         {
             Throw.TypeError(realm, $"Value returned for property '{p}' of object is not a function");
         }
+        InvocationScopeProfile.ValidateCallable(consumer, jsValue);
         return callable;
     }
 

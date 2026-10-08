@@ -48,4 +48,6 @@ internal sealed class ArgumentsInstancePool
         }
         _pool.Free(instance);
     }
+
+    internal void ClearScopedArguments() => _pool.Clear();
 }

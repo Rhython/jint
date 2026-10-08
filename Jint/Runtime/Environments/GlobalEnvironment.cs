@@ -10,7 +10,7 @@ namespace Jint.Runtime.Environments;
 /// <summary>
 /// https://tc39.es/ecma262/#sec-global-environment-records
 /// </summary>
-internal sealed class GlobalEnvironment : Environment
+internal class GlobalEnvironment : Environment
 {
     /// <summary>
     /// A sealed class for global usage.
@@ -31,7 +31,12 @@ internal sealed class GlobalEnvironment : Environment
         }
     }
 
-    internal readonly ObjectInstance _global;
+    private readonly ObjectInstance _globalThis;
+
+    // The ordinary record uses its fixed global; a scoped record resolves only the property
+    // portion through the active frame. Its lexical declarations and this binding stay fixed.
+    internal ObjectInstance _global => GlobalPropertyObject;
+    protected virtual ObjectInstance GlobalPropertyObject => _globalThis;
 
     // we expect it to be GlobalObject, but need to allow to something host-defined, like Window
     internal readonly GlobalObject? _globalObject;
@@ -45,12 +50,12 @@ internal sealed class GlobalEnvironment : Environment
 
     public GlobalEnvironment(Engine engine, ObjectInstance global) : base(engine)
     {
-        _global = global;
+        _globalThis = global;
         _globalObject = global as GlobalObject;
         _declarativeRecord = new GlobalDeclarativeEnvironment(engine);
     }
 
-    public ObjectInstance GlobalThisValue => _global;
+    public ObjectInstance GlobalThisValue => _globalThis;
 
     /// <summary>
     /// https://tc39.es/ecma262/#sec-global-environment-records-hasbinding-n — routes through
@@ -257,6 +262,10 @@ internal sealed class GlobalEnvironment : Environment
         {
             _declarativeRecord.InitializeBinding(name, value, hint);
         }
+        else if (this is GlobalScopeEnvironment)
+        {
+            _global.Set(name.Name, value, throwOnError: true);
+        }
         else if (_global._properties?.TryGetValue(name, out var descriptor) == true)
         {
             descriptor.Value = value;
@@ -323,7 +332,17 @@ internal sealed class GlobalEnvironment : Environment
             Throw.ReferenceNameError(_engine.Realm, name);
         }
 
-        _global.Set(jsString, value);
+        if (this is GlobalScopeEnvironment)
+        {
+            if (!_global.Set(jsString, value, _global) && strict)
+            {
+                Throw.TypeError(_engine.Realm);
+            }
+        }
+        else
+        {
+            _global.Set(jsString, value);
+        }
     }
 
     /// <summary>
@@ -406,7 +425,7 @@ internal sealed class GlobalEnvironment : Environment
 
     internal override JsValue WithBaseObject() => Undefined;
 
-    internal override JsValue GetThisBinding() => _global;
+    internal override JsValue GetThisBinding() => _globalThis;
 
     internal bool HasLexicalDeclaration(Key name) => _declarativeRecord.HasBinding(name);
 
@@ -501,6 +520,17 @@ internal sealed class GlobalEnvironment : Environment
 
     private void CreateGlobalVarBindingCore(Key name, bool canBeDeleted)
     {
+        if (this is GlobalScopeEnvironment)
+        {
+            // A declaration owns the current overlay even when the parent already has this name.
+            var property = JsString.Create(name.Name);
+            if (!_global.HasOwnProperty(property))
+            {
+                _global.DefinePropertyOrThrow(property,
+                    new PropertyDescriptor(Undefined, writable: true, enumerable: true, configurable: canBeDeleted));
+            }
+            return;
+        }
         // add-if-absent: a shape slot (e.g. `var Array`) already satisfies the binding, and a
         // fresh script-created global joins the hybrid side dictionary without deopting the
         // shape (var names are identifiers, never integer-like)

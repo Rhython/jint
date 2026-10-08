@@ -1,4 +1,5 @@
 ﻿using System.Collections.Concurrent;
+using System.Linq;
 using System.Threading;
 using Jint.Native;
 using Jint.Native.Function;
@@ -21,6 +22,7 @@ public sealed partial class Engine
     private object? _hostContinuationGeneration;
     private Queue<HostContinuationRun>? _deferredHostFailures;
     private bool _drainingHostFailures;
+    private bool _drainingDisabledHostRuns;
     private HostContinuationDiagnostic? _lastHostContinuationDiagnostic;
     private System.Runtime.CompilerServices.ConditionalWeakTable<Task, HostContinuationIdentity>? _hostContinuationTaskIdentities;
     private System.Runtime.CompilerServices.ConditionalWeakTable<Exception, HostContinuationDiagnostic>? _hostFailureOrigins;
@@ -104,6 +106,42 @@ public sealed partial class Engine
             run.Identity.Report(diagnostic);
             run.FailWithoutCleanup(exception);
         }
+        // A background scheduling fault can publish CLR task failures, but only the owner
+        // may release saved JS frames, caches and scope envelopes. An active slice finishes
+        // its own physical stack first and drains its disabled siblings at the boundary.
+        if (System.Environment.CurrentManagedThreadId == _hostContinuationOwnerThread
+            && _activeHostContinuationRun is null)
+        {
+            DrainDisabledHostRuns();
+        }
+    }
+
+    private void DrainDisabledHostRuns()
+    {
+        if (_drainingDisabledHostRuns || _activeHostContinuationRun is not null
+            || HostContinuationFailure is not { } failure)
+        {
+            return;
+        }
+        VerifyHostContinuationOwner();
+        _drainingDisabledHostRuns = true;
+        try
+        {
+            foreach (var run in HostContinuationRuns.ToArray())
+            {
+                FailHostContinuationRun(run, failure);
+            }
+        }
+        finally
+        {
+            // A fatal baseline fault can leave extra physical frames after logical runs
+            // were aborted. They are diagnostic debris, not resumable JavaScript: discard
+            // them on the owner without evaluating finally blocks or user callbacks.
+            while (_executionContexts.Count > 1) _executionContexts.Pop();
+            ResetCallStack();
+            _hostEntryDepth = 0;
+            _drainingDisabledHostRuns = false;
+        }
     }
 
     private void VerifyHostContinuationOwner()
@@ -127,6 +165,7 @@ public sealed partial class Engine
     private void VerifyHostContinuationUsable()
     {
         VerifyHostContinuationOwner();
+        DrainDisabledHostRuns();
         if (_hostContinuationDisposed || HostContinuationFailure is not null)
         {
             Throw.InvalidOperationException("This Engine's host-continuation runtime is disabled or disposed.");
@@ -378,6 +417,7 @@ public sealed partial class Engine
 
     private void ValidateHostContinuationStart(IHostContinuationScheduler scheduler, bool functionInvocation = false)
     {
+        if (!functionInvocation) EnsureExplicitScopeEntry();
         VerifyHostContinuationUsable();
         if (_hostContinuationModuleActive)
         {
@@ -434,6 +474,7 @@ public sealed partial class Engine
         }
 
         _activeHostContinuationRun = run;
+        var scopeEnvelope = EnterScopeEntryEnvelope(run.RootScope);
         if (!run.IsCompleted) ReportHostContinuationFailure(run, phase, exception);
         try
         {
@@ -456,7 +497,10 @@ public sealed partial class Engine
         }
         finally
         {
-            _activeHostContinuationRun = null;
+            try { scopeEnvelope.Dispose(); }
+            catch (Exception cleanupFailure) { DisableHostContinuations(cleanupFailure, run); }
+            finally { _activeHostContinuationRun = null; }
+            DrainDisabledHostRuns();
             DrainDeferredHostFailures();
         }
     }
@@ -508,6 +552,7 @@ public sealed partial class Engine
             return;
         }
         _activeHostContinuationRun = run;
+        var scopeEnvelope = EnterScopeEntryEnvelope(run.RootScope);
         var baseline = _executionContexts.Count;
         var callStackBaseline = CallStack.Count;
         var contextActive = false;
@@ -585,6 +630,8 @@ public sealed partial class Engine
                         variableEnvironment: globalEnv,
                         privateEnvironment: null,
                         Realm,
+                        invocationScope: null,
+                        bindingMode: GlobalBindingMode.Lexical,
                         parserOptions: run.ParserOptions,
                         strict: run.Strict,
                         hostContinuationFrame: run.Root);
@@ -679,8 +726,11 @@ public sealed partial class Engine
             }
             finally
             {
-                _activeHostContinuationRun = null;
+                try { scopeEnvelope.Dispose(); }
+                catch (Exception cleanupFailure) { DisableHostContinuations(cleanupFailure, run); }
+                finally { _activeHostContinuationRun = null; }
             }
+            DrainDisabledHostRuns();
             DrainDeferredHostFailures();
         }
     }

@@ -16,6 +16,7 @@ namespace Jint.Native.Function;
 public sealed partial class ScriptFunction : Function, IConstructor
 {
     internal bool _isClassConstructor;
+    internal Node? InvocationScopeClassDefinition;
     internal JsValue? _classFieldInitializerName;
 
     // Whether this function's code is strict, resolved once at creation. Normally that is a static
@@ -244,6 +245,7 @@ public sealed partial class ScriptFunction : Function, IConstructor
 
     private JsValue CallOnce(JsValue thisObject, JsCallArguments arguments)
     {
+        ValidateInvocationScopeForCall();
         if (_engine.ActiveHostContinuationRun?.IsFunctionInvocation == true && !CanUseHostContinuation)
         {
             _engine.RejectSharedRunAsyncBoundary();
@@ -358,6 +360,27 @@ public sealed partial class ScriptFunction : Function, IConstructor
         return Undefined;
     }
 
+    internal void ValidateInvocationScopeForCall()
+    {
+        var scope = _engine.InvocationScopeInput;
+        if (_globalBindingMode == GlobalBindingMode.InvocationScope)
+        {
+            if (scope is null)
+            {
+                Throw.InvalidOperationException("Scoped script functions require an explicit invocation scope.");
+            }
+            _engine.ValidateInvocationScope(scope!);
+        }
+        if (scope is not null)
+        {
+            if (InvocationScopeClassDefinition is { } classDefinition)
+            {
+                InvocationScopeProfile.Validate(classDefinition, _engine);
+            }
+            InvocationScopeProfile.Validate((Node) _functionDefinition!.Function, _engine);
+        }
+    }
+
     /// <summary>
     /// https://tc39.es/ecma262/#sec-disposeresources for the <c>using</c> declarations of a body that has completed.
     /// They registered in the body's lexical environment: the function's own, or a child of it where parameter
@@ -393,7 +416,7 @@ public sealed partial class ScriptFunction : Function, IConstructor
     {
         // Native callbacks inside a host slice use the synchronous call path. Do not let their
         // per-function reuse cache retain a run's this/arguments after the slice ends.
-        if (_engine.ActiveHostContinuationRun is not null) return;
+        if (_engine.ActiveHostContinuationRun is not null || _engine.InvocationScopeInput is not null) return;
         // Cache on this function instance (per-engine by construction, so a prepared script's
         // shared State can't pin engines — see _envReuse). Single-threaded like the engine, so
         // no Interlocked is needed on the instance side.
@@ -465,6 +488,7 @@ public sealed partial class ScriptFunction : Function, IConstructor
     private JsValue CallCore<TArgs>(JsValue thisObject, in TArgs args, JintFunctionDefinition.State state)
         where TArgs : struct, IArgumentSource
     {
+        ValidateInvocationScopeForCall();
         FunctionEnvironment? funcEnv = null;
 
         try
@@ -539,6 +563,7 @@ public sealed partial class ScriptFunction : Function, IConstructor
         JintFunctionDefinition.State state,
         bool ownsFrame)
     {
+        ValidateInvocationScopeForCall();
         // The register lane is dispatched straight from JintCallExpression, so it never passes through
         // Call above and needs a probe of its own. As there, the probe sits on the entry that adds the
         // native frame, not on the CallCore the trampoline re-enters.
@@ -714,6 +739,7 @@ public sealed partial class ScriptFunction : Function, IConstructor
     /// </summary>
     private JsValue CallLeaf(bool strict)
     {
+        ValidateInvocationScopeForCall();
         var engine = _engine;
         engine.EnterLeafCallExecutionContext(_scriptOrModule, _environment!, _privateEnvironment, _realm, this, strict);
         try
@@ -762,6 +788,7 @@ public sealed partial class ScriptFunction : Function, IConstructor
 
     private ObjectInstance Construct(JsCallArguments arguments, JsValue newTarget, bool ownsFrame)
     {
+        ValidateInvocationScopeForCall();
         // `function F() { new F(); } new F();` reaches a function body without ever evaluating a
         // CallExpression, so [[Construct]] carries the probe as [[Call]] does.
         _engine._stackGuard.EnsureStackHeadroom();

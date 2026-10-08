@@ -4,6 +4,7 @@ using Jint.Native.Function;
 using Jint.Native.Object;
 using Jint.Runtime;
 using Jint.Runtime.Continuations;
+using Jint.Runtime.Environments;
 
 namespace Jint;
 
@@ -34,6 +35,52 @@ public sealed partial class Engine
         Func<Engine, JsValue, TResult> completionConverter,
         CancellationToken cancellationToken = default)
     {
+        EnsureExplicitScopeEntry();
+        return InvokeWithHostContinuationsCore(function, thisObject, arguments, null,
+            scheduler, completionConverter, cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls an ordinary script function with an explicit invocation scope. Each suspended run
+    /// keeps its own scope until conversion and owner cleanup finish.
+    /// </summary>
+    public Task<JsValue> InvokeWithHostContinuationsAsync(
+        JsValue function,
+        JsValue thisObject,
+        JsValue[] arguments,
+        JsScope scope,
+        IHostContinuationScheduler scheduler,
+        CancellationToken cancellationToken = default)
+        => InvokeWithHostContinuationsAsync(function, thisObject, arguments, scope, scheduler,
+            static (_, value) => value, cancellationToken);
+
+    /// <summary>
+    /// Calls a script function with an explicit invocation scope and converts its completion
+    /// within that scope's owner-thread entry envelope.
+    /// </summary>
+    public Task<TResult> InvokeWithHostContinuationsAsync<TResult>(
+        JsValue function,
+        JsValue thisObject,
+        JsValue[] arguments,
+        JsScope scope,
+        IHostContinuationScheduler scheduler,
+        Func<Engine, JsValue, TResult> completionConverter,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateInvocationScope(scope);
+        return InvokeWithHostContinuationsCore(function, thisObject, arguments, scope,
+            scheduler, completionConverter, cancellationToken);
+    }
+
+    private Task<TResult> InvokeWithHostContinuationsCore<TResult>(
+        JsValue function,
+        JsValue thisObject,
+        JsValue[] arguments,
+        JsScope? scope,
+        IHostContinuationScheduler scheduler,
+        Func<Engine, JsValue, TResult> completionConverter,
+        CancellationToken cancellationToken)
+    {
         ValidateHostContinuationStart(scheduler, functionInvocation: true);
         if (_isDebugMode || !_eventLoop.IsEmpty)
         {
@@ -47,11 +94,19 @@ public sealed partial class Engine
         {
             Throw.NotSupportedException("Only ordinary non-async, non-generator script functions can be invoked with host continuations.");
         }
+        if (scope is null && ((ScriptFunction) function)._globalBindingMode == GlobalBindingMode.InvocationScope)
+        {
+            Throw.InvalidOperationException("A dynamic script function requires an explicit invocation scope.");
+        }
+        if (scope is not null)
+        {
+            InvocationScopeProfile.Validate((Node) ((ScriptFunction) function).FunctionDeclaration!, this);
+        }
         var snapshot = (JsValue[]) arguments.Clone();
         foreach (var argument in snapshot) ValidateContinuationValue(argument);
         object? ConvertCompletion(Engine engine, JsValue value) => completionConverter(engine, value);
         var run = new HostContinuationRun(this, scheduler, (ScriptFunction) function,
-            thisObject, snapshot, ConvertCompletion, cancellationToken);
+            thisObject, snapshot, scope, ConvertCompletion, cancellationToken);
         RegisterHostContinuationRun(run);
         RunHostContinuationSlice(run, initial: true);
         return CastHostContinuationCompletion<TResult>(run);
@@ -59,6 +114,7 @@ public sealed partial class Engine
 
     private void VerifySharedModuleAccess()
     {
+        EnsureExplicitScopeEntry();
         VerifyHostContinuationThreadAccess();
         if (_activeHostContinuationRun is not null)
             Throw.InvalidOperationException("Module mutation/import requires the idle initialization phase.");
@@ -66,6 +122,7 @@ public sealed partial class Engine
 
     internal void VerifyModuleRecordAccess()
     {
+        EnsureExplicitScopeEntry();
         VerifyHostContinuationThreadAccess();
         if (_activeHostContinuationRun?.IsFunctionInvocation == true)
             Throw.InvalidOperationException("Module initialization requires the open initialization phase.");

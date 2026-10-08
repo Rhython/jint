@@ -82,6 +82,7 @@ internal sealed class JintAssignmentExpression : JintExpression
         // as eval/script bodies route here even for expression statements). Same gates: the
         // logical/nullish forms short-circuit, overloading and suspension need the Reference.
         if (engine.ExecutionContext.Suspendable is null
+            && engine.ExecutionContext.BindingMode != GlobalBindingMode.InvocationScope
             && _leftIdentifier is not null
             && !context.OperatorOverloadingAllowed
             && _operator is not (Operator.NullishCoalescingAssignment or Operator.LogicalAndAssignment or Operator.LogicalOrAssignment)
@@ -135,7 +136,9 @@ internal sealed class JintAssignmentExpression : JintExpression
     {
         var engine = context.Engine;
         ref readonly var executionContext = ref engine.ExecutionContext;
-        if (executionContext.Suspendable is not null || context.OperatorOverloadingAllowed)
+        if (executionContext.Suspendable is not null
+            || executionContext.BindingMode == GlobalBindingMode.InvocationScope
+            || context.OperatorOverloadingAllowed)
         {
             return null;
         }
@@ -556,6 +559,7 @@ internal sealed class JintAssignmentExpression : JintExpression
     {
         var engine = context.Engine;
         if (_leftIdentifier is null
+            || engine.ExecutionContext.BindingMode == GlobalBindingMode.InvocationScope
             || context.OperatorOverloadingAllowed
             || engine.ExecutionContext.Suspendable is not null
             || _operator is Operator.NullishCoalescingAssignment or Operator.LogicalAndAssignment or Operator.LogicalOrAssignment)
@@ -1027,7 +1031,7 @@ internal sealed class JintAssignmentExpression : JintExpression
             // one — so the degenerate tail below deliberately re-reads engine.ExecutionContext
             // instead of reusing this.
             ref readonly var executionContext = ref engine.ExecutionContext;
-            if (executionContext.Suspendable is not null)
+            if (executionContext.Suspendable is not null || executionContext.BindingMode == GlobalBindingMode.InvocationScope)
             {
                 return false;
             }
@@ -1123,7 +1127,8 @@ internal sealed class JintAssignmentExpression : JintExpression
         private bool TryAssignNumeric(EvaluationContext context)
         {
             var engine = context.Engine;
-            if (context.OperatorOverloadingAllowed || engine.ExecutionContext.Suspendable is not null)
+            if (context.OperatorOverloadingAllowed || engine.ExecutionContext.Suspendable is not null
+                || engine.ExecutionContext.BindingMode == GlobalBindingMode.InvocationScope)
             {
                 return false;
             }

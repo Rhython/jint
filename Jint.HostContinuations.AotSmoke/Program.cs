@@ -197,6 +197,9 @@ try
     Console.WriteLine("SHARED_SCRIPT_RUNTIME_AOT_OK:a:17:b:27");
     if (!ReferenceEquals(shared.GetHostContinuationIdentity(first), identities["a"]))
         throw new InvalidOperationException("Task identity does not identify its run.");
+
+    RunScopedSmoke(engine, scheduler, ownerThreadId, automaticService);
+    RunScopedDelegateSmoke(engine, scheduler, ownerThreadId);
     return 0;
 }
 catch (Exception exception)
@@ -205,11 +208,204 @@ catch (Exception exception)
     return 1;
 }
 
-// 反射式对象绑定仍要求宿主保留暴露的方法及泛型 awaitable 提取成员。
+// 反射式对象绑定要求宿主保留暴露的方法；awaitable 提取成员由运行时保留。
 [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(AutomaticService))]
-[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(Task<string>))]
-[DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(ValueTask<string>))]
 static AutomaticService CreateAutomaticService(int ownerThreadId) => new(ownerThreadId);
+
+static void RunScopedSmoke(Engine engine, OwnerThreadScheduler scheduler, int ownerThreadId, AutomaticService service)
+{
+    var automaticCallsBefore = service.Calls;
+    var realmGlobal = engine.Global;
+    var parent = engine.Advanced.CreateScope();
+    var pending = new Dictionary<string, TaskCompletionSource<int>>();
+    var identities = new Dictionary<string, HostContinuationIdentity>();
+    var conversions = new List<string>();
+    engine.SetValue("scopedWait", engine.Advanced.CreateHostContinuationFunction<string, int>(
+        "scopedWait",
+        (_, arguments) =>
+        {
+            var scope = engine.Advanced.CurrentInvocationScope
+                ?? throw new InvalidOperationException("The request converter lost its scope.");
+            var key = arguments[0].AsString();
+            if (Environment.CurrentManagedThreadId != ownerThreadId
+                || !key.StartsWith((string) scope.HostState!, StringComparison.Ordinal))
+                throw new InvalidOperationException("The request converter observed another run.");
+            identities.Add(key, engine.CurrentHostContinuationIdentity!);
+            return key;
+        },
+        (key, _) =>
+        {
+            var source = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            pending.Add(key, source);
+            return new ValueTask<int>(source.Task);
+        },
+        (e, value) =>
+        {
+            if (Environment.CurrentManagedThreadId != ownerThreadId)
+                throw new InvalidOperationException("The result converter ran outside the owner thread.");
+            conversions.Add((string) e.Advanced.CurrentInvocationScope!.HostState!);
+            return value;
+        }), parent);
+    engine.Execute(Engine.PrepareScript("""
+        var x = 10;
+        let captured = 7;
+        function scopedRun() {
+            x += scopedWait(runId + ':1');
+            x += scopedWait(runId + ':2');
+            return runId + ':' + x + ':' + captured + ':'
+                + automatic.LoadTaskAsync('task') + ':'
+                + automatic.LoadValueTaskAsync('value-task');
+        }
+        """), parent);
+    var entry = engine.GetValue("scopedRun", parent);
+    engine.Advanced.SealObject(parent.GlobalObject);
+    var a = engine.Advanced.CreateScope(parent.GlobalObject);
+    var b = engine.Advanced.CreateScope(parent.GlobalObject);
+    a.HostState = "a";
+    b.HostState = "b";
+    engine.SetValue("runId", "a", a);
+    engine.SetValue("runId", "b", b);
+    engine.SetValue("parent", parent.GlobalObject, a);
+    if (engine.Evaluate("try { parent.x = 99; 'miss'; } catch (e) { 'blocked'; }", a).AsString() != "blocked")
+        throw new InvalidOperationException("The sealed parent accepted a direct write.");
+
+    string Convert(Engine e, JsValue value)
+    {
+        var scope = e.Advanced.CurrentInvocationScope
+            ?? throw new InvalidOperationException("The final converter lost its scope.");
+        var text = value.AsString();
+        if (Environment.CurrentManagedThreadId != ownerThreadId
+            || !text.StartsWith((string) scope.HostState! + ':', StringComparison.Ordinal))
+            throw new InvalidOperationException("The final converter observed another run.");
+        return text;
+    }
+
+    var first = engine.InvokeWithHostContinuationsAsync(entry, JsValue.Undefined, [], a, scheduler, Convert);
+    var second = engine.InvokeWithHostContinuationsAsync(entry, JsValue.Undefined, [], b, scheduler, Convert);
+    var firstIdentity = engine.GetHostContinuationIdentity(first);
+    var secondIdentity = engine.GetHostContinuationIdentity(second);
+    if (first.IsCompleted || second.IsCompleted || firstIdentity is null || secondIdentity is null
+        || ReferenceEquals(firstIdentity, secondIdentity)
+        || engine.Advanced.CurrentInvocationScope is not null)
+        throw new InvalidOperationException("Scoped runs did not suspend independently.");
+    pending["b:1"].SetResult(20);
+    scheduler.RunUntil(() => pending.ContainsKey("b:2"), TimeSpan.FromSeconds(10));
+    pending["a:1"].SetResult(1);
+    scheduler.RunUntil(() => pending.ContainsKey("a:2"), TimeSpan.FromSeconds(10));
+    pending["b:2"].SetResult(30);
+    scheduler.RunUntil(() => second.IsCompleted, TimeSpan.FromSeconds(10));
+    pending["a:2"].SetResult(2);
+    scheduler.RunUntil(() => first.IsCompleted, TimeSpan.FromSeconds(10));
+
+    if (first.GetAwaiter().GetResult() != "a:13:7:task:value-task"
+        || second.GetAwaiter().GetResult() != "b:60:7:task:value-task"
+        || conversions.Count != 4
+        || conversions[0] != "b" || conversions[1] != "a"
+        || conversions[2] != "b" || conversions[3] != "a"
+        || !ReferenceEquals(firstIdentity, identities["a:1"])
+        || !ReferenceEquals(firstIdentity, identities["a:2"])
+        || !ReferenceEquals(secondIdentity, identities["b:1"])
+        || !ReferenceEquals(secondIdentity, identities["b:2"])
+        || !ReferenceEquals(firstIdentity, engine.GetHostContinuationIdentity(first))
+        || !ReferenceEquals(secondIdentity, engine.GetHostContinuationIdentity(second))
+        || engine.GetValue("x", parent).AsNumber() != 10
+        || !ReferenceEquals(entry, engine.GetValue("scopedRun", parent))
+        || !ReferenceEquals(realmGlobal, engine.Global)
+        || engine.Advanced.CurrentInvocationScope is not null
+        || engine.CurrentHostContinuationIdentity is not null
+        || service.Calls != automaticCallsBefore + 4)
+        throw new InvalidOperationException("Scoped native runs lost scope, identity, closure or overlay isolation.");
+    Console.WriteLine("DYNAMIC_SCOPE_AOT_OK:a:13:7:task:value-task:b:60:7:task:value-task");
+}
+
+static void RunScopedDelegateSmoke(Engine engine, OwnerThreadScheduler scheduler, int ownerThreadId)
+{
+    var taskSources = new Dictionary<string, TaskCompletionSource<string>>();
+    var valueTaskSources = new Dictionary<string, TaskCompletionSource<string>>();
+    var identities = new Dictionary<string, HostContinuationIdentity>();
+    Task<string> Begin(string input, string kind, Dictionary<string, TaskCompletionSource<string>> sources)
+    {
+        if (Environment.CurrentManagedThreadId != ownerThreadId
+            || !Equals(engine.Advanced.CurrentInvocationScope?.HostState, input))
+            throw new InvalidOperationException("An awaitable delegate started outside its owner scope.");
+        identities.Add(input + ':' + kind, engine.CurrentHostContinuationIdentity!);
+        var source = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        sources.Add(input, source);
+        return source.Task;
+    }
+    Delegate taskDelegate = (Func<string, Task<string>>) (input => Begin(input, "task", taskSources));
+    Delegate valueTaskDelegate = (Func<string, ValueTask<string>>)
+        (input => new ValueTask<string>(Begin(input, "value", valueTaskSources)));
+    engine.SetValue("taskDelegate", taskDelegate);
+    engine.SetValue("valueTaskDelegate", valueTaskDelegate);
+    var parent = engine.Advanced.CreateScope();
+    engine.Execute(Engine.PrepareScript("""
+        function nestedTask() { return taskDelegate(runId); }
+        function nestedValueTask() { return valueTaskDelegate(runId); }
+        function delegateRun() {
+            let task = nestedTask();
+            let value = nestedValueTask();
+            return runId + ':' + task + ':' + value;
+        }
+        """), parent);
+    var entry = engine.GetValue("delegateRun", parent);
+    engine.Advanced.SealObject(parent.GlobalObject);
+    var a = engine.Advanced.CreateScope(parent.GlobalObject);
+    var b = engine.Advanced.CreateScope(parent.GlobalObject);
+    a.HostState = "a";
+    b.HostState = "b";
+    engine.SetValue("runId", "a", a);
+    engine.SetValue("runId", "b", b);
+    string Convert(Engine e, JsValue value)
+    {
+        var result = value.AsString();
+        if (Environment.CurrentManagedThreadId != ownerThreadId
+            || !result.StartsWith((string) e.Advanced.CurrentInvocationScope!.HostState! + ':', StringComparison.Ordinal))
+            throw new InvalidOperationException("An awaitable delegate completion lost its owner scope.");
+        return result;
+    }
+    var first = engine.InvokeWithHostContinuationsAsync(entry, JsValue.Undefined, [], a, scheduler, Convert);
+    var second = engine.InvokeWithHostContinuationsAsync(entry, JsValue.Undefined, [], b, scheduler, Convert);
+    var firstIdentity = engine.GetHostContinuationIdentity(first);
+    var secondIdentity = engine.GetHostContinuationIdentity(second);
+    if (first.IsCompleted || second.IsCompleted || firstIdentity is null || secondIdentity is null
+        || ReferenceEquals(firstIdentity, secondIdentity) || engine.Advanced.CurrentInvocationScope is not null)
+        throw new InvalidOperationException("Awaitable delegate runs did not suspend independently.");
+    taskSources["b"].SetResult("task-b");
+    scheduler.RunUntil(() => valueTaskSources.ContainsKey("b"), TimeSpan.FromSeconds(10));
+    taskSources["a"].SetResult("task-a");
+    scheduler.RunUntil(() => valueTaskSources.ContainsKey("a"), TimeSpan.FromSeconds(10));
+    valueTaskSources["b"].SetResult("value-b");
+    scheduler.RunUntil(() => second.IsCompleted, TimeSpan.FromSeconds(10));
+    valueTaskSources["a"].SetResult("value-a");
+    scheduler.RunUntil(() => first.IsCompleted, TimeSpan.FromSeconds(10));
+    if (first.GetAwaiter().GetResult() != "a:task-a:value-a"
+        || second.GetAwaiter().GetResult() != "b:task-b:value-b"
+        || taskSources.Count != 2 || valueTaskSources.Count != 2
+        || !ReferenceEquals(firstIdentity, identities["a:task"])
+        || !ReferenceEquals(firstIdentity, identities["a:value"])
+        || !ReferenceEquals(secondIdentity, identities["b:task"])
+        || !ReferenceEquals(secondIdentity, identities["b:value"])
+        || !ReferenceEquals(firstIdentity, engine.GetHostContinuationIdentity(first))
+        || !ReferenceEquals(secondIdentity, engine.GetHostContinuationIdentity(second))
+        || !ReferenceEquals(entry, engine.GetValue("delegateRun", parent))
+        || engine.Advanced.CurrentInvocationScope is not null || engine.CurrentHostContinuationIdentity is not null)
+        throw new InvalidOperationException("Awaitable delegate runs lost their identity, progress or scope.");
+    Console.WriteLine("DYNAMIC_SCOPE_DELEGATE_AOT_OK:a:task-a:value-a:b:task-b:value-b");
+
+    // Value-type instantiations also exercise the runtime-owned extraction roots, without
+    // a host DynamicDependency on Task<int> or ValueTask<int>.
+    engine.SetValue("numericTask", (Delegate) new Func<Task<int>>(() => Task.FromResult(41)));
+    engine.SetValue("numericValueTask", (Delegate) new Func<ValueTask<int>>(() => ValueTask.FromResult(42)));
+    var numericScope = engine.Advanced.CreateScope();
+    engine.Execute("function numericRun() { return numericTask() + ':' + numericValueTask(); }", numericScope);
+    var numeric = engine.InvokeWithHostContinuationsAsync(engine.GetValue("numericRun", numericScope),
+        JsValue.Undefined, [], numericScope, scheduler, static (_, value) => value.AsString());
+    scheduler.RunUntil(() => numeric.IsCompleted, TimeSpan.FromSeconds(10));
+    if (numeric.GetAwaiter().GetResult() != "41:42")
+        throw new InvalidOperationException("Value-type awaitable extraction failed without host preservation.");
+    Console.WriteLine("DYNAMIC_SCOPE_AWAITABLE_METADATA_AOT_OK:41:42");
+}
 
 internal sealed class AutomaticService(int ownerThreadId)
 {

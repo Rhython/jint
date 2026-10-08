@@ -190,7 +190,9 @@ internal sealed partial class JsonInstance : BuiltinShapeObject
 
         // The context object is built fresh per key (its "source" property depends on this key's parse
         // node), so all three arguments vary and none of them can be hoisted into the invoker.
-        return reviver.Call(holder, name, val, context);
+        var result = reviver.Call(holder, name, val, context);
+        InvocationScopeProfile.ValidateValue(_engine, result);
+        return result;
     }
 
     /// <summary>

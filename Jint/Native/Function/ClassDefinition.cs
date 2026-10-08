@@ -272,6 +272,7 @@ internal sealed class ClassDefinition
                 // (`B = class {}` would collide). A ClassBody is unique per class and is never a cache key elsewhere.
                 var constructorInfo = constructor!.DefineMethod(proto, constructorParent, sourceTextNode: _class, definitionCacheKey: _body);
                 F = constructorInfo.Closure;
+                F.InvocationScopeClassDefinition = (Node) _class;
 
                 F.SetFunctionName(_className ?? classBinding ?? "");
 
@@ -409,7 +410,7 @@ internal sealed class ClassDefinition
                     continue;
                 }
 
-                var element = ClassElementEvaluation(engine, target, e, out var definedKey);
+                var element = ClassElementEvaluation(engine, target, e, out var definedKey, (Node) _class);
 
                 // A computed key that suspended: parked once the loop is left, at this element's index.
                 if (maySuspend && context.IsSuspended())
@@ -863,7 +864,7 @@ internal sealed class ClassDefinition
     /// <paramref name="definedKey"/> returns the evaluated property key for method definitions
     /// (undefined otherwise) so decorator bookkeeping can reuse it instead of re-evaluating.
     /// </summary>
-    private static object? ClassElementEvaluation(Engine engine, ObjectInstance target, IClassElement e, out JsValue definedKey)
+    private static object? ClassElementEvaluation(Engine engine, ObjectInstance target, IClassElement e, out JsValue definedKey, Node classDefinition)
     {
         switch (e)
         {
@@ -871,7 +872,7 @@ internal sealed class ClassDefinition
                 definedKey = JsValue.Undefined;
                 return ClassFieldDefinitionEvaluation(engine, target, p);
             case MethodDefinition m:
-                return MethodDefinitionEvaluation(engine, target, m, enumerable: false, out definedKey);
+                return MethodDefinitionEvaluation(engine, target, m, enumerable: false, out definedKey, classDefinition);
             case StaticBlock s:
                 definedKey = JsValue.Undefined;
                 return ClassStaticBlockDefinitionEvaluation(engine, target, s);
@@ -1144,7 +1145,8 @@ internal sealed class ClassDefinition
         ObjectInstance obj,
         T method,
         bool enumerable,
-        out JsValue definedKey) where T : IProperty
+        out JsValue definedKey,
+        Node? classDefinition = null) where T : IProperty
     {
         definedKey = JsValue.Undefined;
 
@@ -1160,6 +1162,7 @@ internal sealed class ClassDefinition
             // (a generator is handled below, and DefineMethod's default is %Function.prototype%).
             var methodPrototype = function.Async ? engine.Realm.Intrinsics.AsyncFunction.PrototypeObject : null;
             var methodDef = method.DefineMethod(obj, methodPrototype, sourceTextNode: method);
+            methodDef.Closure.InvocationScopeClassDefinition = classDefinition;
 
             // A computed key that suspended (`{ [f() + await g()]() {} }`) produced no key at all —
             // DefineMethod turned the placeholder undefined into the property key "undefined", and an
@@ -1207,6 +1210,7 @@ internal sealed class ClassDefinition
                 : intrinsics.GeneratorFunction.PrototypeObject;
 
             var closure = intrinsics.Function.OrdinaryFunctionCreate(functionPrototype!, definition, definition.ThisMode, env, privateEnv);
+            closure.InvocationScopeClassDefinition = classDefinition;
             closure.MakeMethod(obj);
             closure.SetFunctionName(propKey);
 
@@ -1223,6 +1227,7 @@ internal sealed class ClassDefinition
             var getter = method.Kind == PropertyKind.Get;
 
             var closure = intrinsics.Function.OrdinaryFunctionCreate(intrinsics.Function.PrototypeObject, definition, definition.ThisMode, env, privateEnv);
+            closure.InvocationScopeClassDefinition = classDefinition;
             closure.MakeMethod(obj);
             closure.SetFunctionName(propKey, getter ? "get" : "set");
 

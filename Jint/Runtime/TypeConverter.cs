@@ -46,6 +46,7 @@ public static class TypeConverter
 
     private static JsValue ToPrimitiveObjectInstance(ObjectInstance oi, Types preferredType)
     {
+        InvocationScopeProfile.ValidateValue(oi.Engine, oi);
         // The third leaf-lane assertion point, and the only one a *well-behaved* user conversion
         // reaches: JintCallStack.Push and the JavaScriptException constructor both need the
         // valueOf/toString to nest a call or throw, so a trivial one slipped past the audit
@@ -57,6 +58,7 @@ public static class TypeConverter
         var exoticToPrim = oi.GetMethod(GlobalSymbolRegistry.ToPrimitive);
         if (exoticToPrim is not null)
         {
+            InvocationScopeProfile.ValidateCallable(oi.Engine, (JsValue) exoticToPrim);
             var hint = preferredType switch
             {
                 Types.String => JsString.StringString,
@@ -65,6 +67,7 @@ public static class TypeConverter
             };
 
             var str = exoticToPrim.Call(oi, hint);
+            InvocationScopeProfile.ValidateValue(oi.Engine, str);
             if (str.IsPrimitive())
             {
                 return str;
@@ -84,6 +87,7 @@ public static class TypeConverter
     /// </summary>
     internal static JsValue OrdinaryToPrimitive(ObjectInstance input, Types hint = Types.Empty)
     {
+        InvocationScopeProfile.ValidateValue(input.Engine, input);
         JsString property1;
         JsString property2;
 
@@ -105,7 +109,9 @@ public static class TypeConverter
 
         if (input.Get(property1) is ICallable method1)
         {
+            InvocationScopeProfile.ValidateCallable(input.Engine, (JsValue) method1);
             var val = method1.Call(input, Arguments.Empty);
+            InvocationScopeProfile.ValidateValue(input.Engine, val);
             if (val.IsPrimitive())
             {
                 return val;
@@ -114,7 +120,9 @@ public static class TypeConverter
 
         if (input.Get(property2) is ICallable method2)
         {
+            InvocationScopeProfile.ValidateCallable(input.Engine, (JsValue) method2);
             var val = method2.Call(input, Arguments.Empty);
+            InvocationScopeProfile.ValidateValue(input.Engine, val);
             if (val.IsPrimitive())
             {
                 return val;
@@ -159,6 +167,13 @@ public static class TypeConverter
     /// <summary>
     /// https://tc39.es/ecma262/#sec-tonumber
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static double ToNumber(Engine consumer, JsValue value)
+    {
+        InvocationScopeProfile.ValidateValue(consumer, value);
+        return ToNumber(value);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double ToNumber(JsValue o)
     {
@@ -1013,6 +1028,13 @@ public static class TypeConverter
     /// https://tc39.es/ecma262/#sec-tostring
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static string ToString(Engine consumer, JsValue value)
+    {
+        InvocationScopeProfile.ValidateValue(consumer, value);
+        return ToString(value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string ToString(JsValue o)
     {
         return o.IsString() ? o.ToString() : ToStringNonString(o);
@@ -1067,6 +1089,7 @@ public static class TypeConverter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ObjectInstance ToObject(Realm realm, JsValue value)
     {
+        InvocationScopeProfile.ValidateValue(realm.GlobalObject.Engine, value);
         if (value is ObjectInstance oi)
         {
             return oi;

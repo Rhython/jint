@@ -947,7 +947,9 @@ public sealed partial class Engine : IDisposable
             variableEnvironment,
             privateEnvironment,
             realm,
-            null,
+            invocationScope: ExecutionContext.InvocationScope,
+            bindingMode: ExecutionContext.BindingMode,
+            generator: null,
             strict: strict);
 
         _executionContexts.Push(in context);
@@ -977,6 +979,8 @@ public sealed partial class Engine : IDisposable
             variableEnvironment: environment,
             privateEnvironment,
             realm,
+            invocationScope: InvocationScopeInput,
+            bindingMode: function._globalBindingMode,
             generator: null,
             function: function,
             strict: strict));
@@ -987,6 +991,7 @@ public sealed partial class Engine : IDisposable
     /// </summary>
     public Engine SetValue(string name, Delegate value)
     {
+        EnsureExplicitScopeEntry();
         VerifyHostContinuationThreadAccess();
         Realm.GlobalObject.FastSetProperty(name, new PropertyDescriptor(new DelegateWrapper(this, value), PropertyFlag.NonEnumerable));
         return this;
@@ -997,6 +1002,7 @@ public sealed partial class Engine : IDisposable
     /// </summary>
     public Engine SetValue(string name, string? value)
     {
+        EnsureExplicitScopeEntry();
         VerifyHostContinuationThreadAccess();
         return SetValue(name, value is null ? JsValue.Null : JsString.Create(value));
     }
@@ -1006,6 +1012,7 @@ public sealed partial class Engine : IDisposable
     /// </summary>
     public Engine SetValue(string name, double value)
     {
+        EnsureExplicitScopeEntry();
         VerifyHostContinuationThreadAccess();
         return SetValue(name, (JsValue) JsNumber.Create(value));
     }
@@ -1015,6 +1022,7 @@ public sealed partial class Engine : IDisposable
     /// </summary>
     public Engine SetValue(string name, int value)
     {
+        EnsureExplicitScopeEntry();
         VerifyHostContinuationThreadAccess();
         return SetValue(name, (JsValue) JsNumber.Create(value));
     }
@@ -1024,6 +1032,7 @@ public sealed partial class Engine : IDisposable
     /// </summary>
     public Engine SetValue(string name, bool value)
     {
+        EnsureExplicitScopeEntry();
         VerifyHostContinuationThreadAccess();
         return SetValue(name, (JsValue) (value ? JsBoolean.True : JsBoolean.False));
     }
@@ -1033,6 +1042,7 @@ public sealed partial class Engine : IDisposable
     /// </summary>
     public Engine SetValue(string name, JsValue value)
     {
+        EnsureExplicitScopeEntry();
         VerifyHostContinuationThreadAccess();
         Realm.GlobalObject.Set(name, value);
         return this;
@@ -1043,6 +1053,7 @@ public sealed partial class Engine : IDisposable
     /// </summary>
     public Engine SetValue(string name, object? obj)
     {
+        EnsureExplicitScopeEntry();
         VerifyHostContinuationThreadAccess();
         var value = obj is Type t
             ? TypeReference.CreateTypeReference(this, t)
@@ -1056,6 +1067,7 @@ public sealed partial class Engine : IDisposable
     /// </summary>
     public Engine SetValue(string name, [DynamicallyAccessedMembers(InteropHelper.DefaultDynamicallyAccessedMemberTypes)] Type type)
     {
+        EnsureExplicitScopeEntry();
         VerifyHostContinuationThreadAccess();
 #pragma warning disable IL2111
         return SetValue(name, TypeReference.CreateTypeReference(this, type));
@@ -1067,6 +1079,7 @@ public sealed partial class Engine : IDisposable
     /// </summary>
     public Engine SetValue<[DynamicallyAccessedMembers(InteropHelper.DefaultDynamicallyAccessedMemberTypes)] T>(string name, T? obj)
     {
+        EnsureExplicitScopeEntry();
         VerifyHostContinuationThreadAccess();
         return obj is Type t
             ? SetValue(name, t)
@@ -1164,28 +1177,33 @@ public sealed partial class Engine : IDisposable
     /// Returns the script's completion value directly (a per-frame local), so a re-entrant drain
     /// during <see cref="RunAvailableContinuations"/> cannot clobber it via shared engine state.
     /// </summary>
-    private JsValue ExecuteForCompletion(in Prepared<Script> preparedScript)
+    private JsValue ExecuteForCompletion(in Prepared<Script> preparedScript, JsScope? scope = null)
     {
         if (!preparedScript.IsValid)
         {
             Throw.InvalidPreparedScriptArgumentException(nameof(preparedScript));
         }
 
+        if (scope is null)
+        {
+            EnsureExplicitScopeEntry();
+        }
         var script = preparedScript.Program;
+        if (scope is not null) InvocationScopeProfile.Validate(script, this);
         var parserOptions = preparedScript.ParserOptions;
         var strict = _isStrict || script.Strict;
         // The lambda captures the locals (script, parserOptions), never the `in` parameter.
-        return ExecuteWithConstraints(strict, () => ScriptEvaluation(new ScriptRecord(Realm, script, script.Location.SourceFile), parserOptions));
+        return ExecuteWithConstraints(strict, () => ScriptEvaluation(new ScriptRecord(Realm, script, script.Location.SourceFile), parserOptions, scope));
     }
 
     /// <summary>
     /// https://tc39.es/ecma262/#sec-runtime-semantics-scriptevaluation
     /// </summary>
-    private JsValue ScriptEvaluation(ScriptRecord scriptRecord, ParserOptions parserOptions)
+    private JsValue ScriptEvaluation(ScriptRecord scriptRecord, ParserOptions parserOptions, JsScope? scope)
     {
         Debugger.OnBeforeEvaluate(scriptRecord.EcmaScriptCode);
 
-        var globalEnv = Realm.GlobalEnv;
+        GlobalEnvironment globalEnv = scope?.DeclarationEnvironment ?? Realm.GlobalEnv;
 
         var scriptContext = new ExecutionContext(
             scriptRecord,
@@ -1193,6 +1211,8 @@ public sealed partial class Engine : IDisposable
             variableEnvironment: globalEnv,
             privateEnvironment: null,
             Realm,
+            invocationScope: scope,
+            bindingMode: scope is null ? GlobalBindingMode.Lexical : GlobalBindingMode.InvocationScope,
             parserOptions: parserOptions,
             strict: _isStrict || scriptRecord.EcmaScriptCode.Strict);
 
@@ -1780,6 +1800,7 @@ public sealed partial class Engine : IDisposable
     {
         if (value is JsValue jsValue)
         {
+            InvocationScopeProfile.ValidateValue(this, jsValue);
             return jsValue;
         }
 
@@ -1796,7 +1817,15 @@ public sealed partial class Engine : IDisposable
     /// </summary>
     internal JsValue GetValue(Reference reference, bool returnReferenceToPool)
     {
+        var value = GetValueCore(reference, returnReferenceToPool);
+        InvocationScopeProfile.ValidateValue(this, value);
+        return value;
+    }
+
+    private JsValue GetValueCore(Reference reference, bool returnReferenceToPool)
+    {
         var baseValue = reference.Base;
+        InvocationScopeProfile.ValidateValue(this, baseValue);
 
         if (reference.IsUnresolvableReference)
         {
@@ -2039,6 +2068,7 @@ public sealed partial class Engine : IDisposable
     /// </summary>
     internal void PutValue(Reference reference, JsValue value)
     {
+        InvocationScopeProfile.ValidateValue(this, reference.Base);
         var property = reference.ReferencedName;
         if (reference.IsUnresolvableReference)
         {
@@ -2055,7 +2085,11 @@ public sealed partial class Engine : IDisposable
             // identifier that resolved on no environment — GetIdentifierReference below and the two
             // JintIdentifierExpression sites — and all three carry the name as a JsString, the
             // former through JsString.Create and the latter two through Environment.BindingName.Value.
-            if (Realm.GlobalObject is GlobalObject globalObject)
+            if (ExecutionContext.BindingMode == GlobalBindingMode.InvocationScope)
+            {
+                ExecutionContext.InvocationScope!.GlobalObject.Set(property, value, throwOnError: false);
+            }
+            else if (Realm.GlobalObject is GlobalObject globalObject)
             {
                 globalObject.SetFromUnresolvableAssignment((JsString) property, value);
             }
@@ -2134,6 +2168,7 @@ public sealed partial class Engine : IDisposable
     /// <returns>The value returned by the function call.</returns>
     public JsValue Invoke(JsValue value, object? thisObj, object?[] arguments)
     {
+        EnsureExplicitScopeEntry();
         var callable = value as ICallable;
         if (callable is null)
         {
@@ -2373,6 +2408,7 @@ public sealed partial class Engine : IDisposable
     /// <param name="propertyName">The name of the property to return.</param>
     public JsValue GetValue(string propertyName)
     {
+        EnsureExplicitScopeEntry();
         VerifyHostContinuationThreadAccess();
         return GetValue(Realm.GlobalObject, new JsString(propertyName));
     }
@@ -3250,6 +3286,7 @@ public sealed partial class Engine : IDisposable
     /// <returns>The value returned by the call.</returns>
     public JsValue Call(JsValue callable, JsValue thisObject, JsCallArguments arguments)
     {
+        EnsureExplicitScopeEntry();
         JsValue Callback()
         {
             if (!callable.IsCallable)
@@ -3266,6 +3303,10 @@ public sealed partial class Engine : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal JsValue Call(ICallable callable, JsValue thisObject, JsCallArguments arguments, JintExpression? expression)
     {
+        if (callable is JsValue value)
+        {
+            InvocationScopeProfile.ValidateCallable(this, value);
+        }
         if (callable is Function functionInstance)
         {
             return Call(functionInstance, thisObject, arguments, expression);
@@ -3295,6 +3336,7 @@ public sealed partial class Engine : IDisposable
     /// <returns>The value returned by the constructor call.</returns>
     public ObjectInstance Construct(JsValue constructor, params JsCallArguments arguments)
     {
+        EnsureExplicitScopeEntry();
         ObjectInstance Callback()
         {
             if (!constructor.IsConstructor)
@@ -3314,6 +3356,7 @@ public sealed partial class Engine : IDisposable
         JsValue newTarget,
         JintExpression? expression)
     {
+        InvocationScopeProfile.ValidateCallable(this, constructor);
         if (constructor is Function functionInstance)
         {
             return Construct(functionInstance, arguments, newTarget, expression);
@@ -3332,6 +3375,7 @@ public sealed partial class Engine : IDisposable
         JsCallArguments arguments,
         JintExpression? expression)
     {
+        InvocationScopeProfile.ValidateCallable(this, function);
         // ensure logic is in sync between Call, Construct, engine.Invoke and JintCallExpression!
 
         var recursionDepth = CallStack.Push(function, expression, ExecutionContext);
@@ -3355,6 +3399,7 @@ public sealed partial class Engine : IDisposable
             CallStack.TryPop(out _);
         }
 
+        InvocationScopeProfile.ValidateValue(this, result);
         return result;
     }
 

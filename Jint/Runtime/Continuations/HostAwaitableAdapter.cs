@@ -16,8 +16,16 @@ internal sealed class HostAwaitableAdapter
     private readonly PropertyInfo? _resultProperty;
     private readonly bool _isValueTask;
 
-    private HostAwaitableAdapter(
-        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.PublicProperties)] Type returnType)
+    // ForReturnType admits only these exact framework definitions, using already-existing
+    // closed host return types. Root the two extraction members here rather than requiring
+    // hosts to preserve all members of each awaitable return type.
+    [DynamicDependency(nameof(Task<object>.Result), typeof(Task<>))]
+    [DynamicDependency(nameof(ValueTask<object>.AsTask), typeof(ValueTask<>))]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification =
+        "ForReturnType admits only exact Task<T>/ValueTask<T> definitions. DynamicDependency preserves Task<T>.Result and ValueTask<T>.AsTask; no other return-type member is reflected.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification =
+        "The only reflected MethodInfo.ReturnType is the preserved ValueTask<T>.AsTask method's Task<T> return type; Task<T>.Result is explicitly preserved by DynamicDependency.")]
+    private HostAwaitableAdapter(Type returnType)
     {
         _isValueTask = returnType == typeof(ValueTask)
             || (returnType.IsGenericType && returnType.GetGenericTypeDefinition() == typeof(ValueTask<>));
@@ -29,7 +37,7 @@ internal sealed class HostAwaitableAdapter
                 _asTask = returnType.GetMethod(nameof(ValueTask<object>.AsTask), Type.EmptyTypes);
                 if (_asTask is null)
                 {
-                    Throw.NotSupportedException($"The AsTask member for {returnType} is unavailable. Preserve the awaitable members when publishing NativeAOT.");
+                    Throw.NotSupportedException($"The preserved AsTask member for {returnType} is unavailable.");
                 }
                 _resultProperty = _asTask.ReturnType.GetProperty(nameof(Task<object>.Result));
             }
@@ -39,7 +47,7 @@ internal sealed class HostAwaitableAdapter
             }
             if (_resultProperty is null)
             {
-                Throw.NotSupportedException($"The Result member for {returnType} is unavailable. Preserve the awaitable members when publishing NativeAOT.");
+                Throw.NotSupportedException($"The preserved Result member for {returnType} is unavailable.");
             }
         }
     }
@@ -47,10 +55,18 @@ internal sealed class HostAwaitableAdapter
     internal bool ReturnsJavaScriptValue =>
         _resultType is not null && typeof(JsValue).IsAssignableFrom(_resultType);
 
-    internal static HostAwaitableAdapter? ForReturnType(
-        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.PublicProperties)] Type? returnType)
+    internal static bool IsAwaitableReturnType(Type? returnType)
     {
-        if (returnType is null)
+        if (returnType is not null && typeof(Task).IsAssignableFrom(returnType)) return true;
+        if (returnType == typeof(ValueTask)) return true;
+        if (returnType?.IsGenericType != true) return false;
+        var definition = returnType.GetGenericTypeDefinition();
+        return definition == typeof(Task<>) || definition == typeof(ValueTask<>);
+    }
+
+    internal static HostAwaitableAdapter? ForReturnType(Type? returnType)
+    {
+        if (returnType is null || returnType.ContainsGenericParameters)
         {
             return null;
         }
@@ -72,7 +88,7 @@ internal sealed class HostAwaitableAdapter
         {
             return adapter;
         }
-        // 显式传递带成员保留契约的 Type，不让字典 factory 丢失 trimming 注解。
+        // Admission is complete before the private constructor's bounded reflection path.
         return _adapters.GetOrAdd(returnType, new HostAwaitableAdapter(returnType));
     }
 

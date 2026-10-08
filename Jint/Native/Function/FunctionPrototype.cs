@@ -84,6 +84,7 @@ internal sealed partial class FunctionPrototype : Function
     [JsFunction(Length = 1)]
     private JsValue Bind(ICallable thisObject, JsCallArguments arguments)
     {
+        if (thisObject is JsValue target) InvocationScopeProfile.ValidateCallable(_engine, target);
         // BoundFunctionCreate needs ObjectInstance for the prototype walk — separate from the
         // generator-emitted IsCallable check that already ran on entry.
         if (thisObject is not ObjectInstance oi)
@@ -172,6 +173,7 @@ internal sealed partial class FunctionPrototype : Function
     [JsFunction]
     private JsValue Apply(ICallable thisObject, JsValue thisArg, JsValue argArray)
     {
+        if (thisObject is JsValue target) InvocationScopeProfile.ValidateCallable(_engine, target);
         if (argArray.IsNullOrUndefined())
         {
             return thisObject.Call(thisArg, Arguments.Empty);
@@ -233,8 +235,9 @@ internal sealed partial class FunctionPrototype : Function
     /// https://tc39.es/ecma262/#sec-function.prototype.call
     /// </summary>
     [JsFunction(Length = 1, Name = "call")]
-    private static JsValue CallImpl(ICallable thisObject, JsCallArguments arguments)
+    private JsValue CallImpl(ICallable thisObject, JsCallArguments arguments)
     {
+        if (thisObject is JsValue target) InvocationScopeProfile.ValidateCallable(_engine, target);
         JsValue[] values = [];
         if (arguments.Length > 1)
         {

@@ -548,6 +548,25 @@ internal static class Emitter
         }
         sb.AppendLine();
 
+        // Scope admission uses the immutable dispatcher slot, never the configurable JS name.
+        sb.Append("        internal override string InvocationScopeOperationName => ");
+        if (singleSlot)
+        {
+            sb.Append('"').Append(EscapeStringLit(obj.Functions[0].FunctionName)).AppendLine("\";");
+        }
+        else
+        {
+            sb.AppendLine("_slot switch");
+            sb.AppendLine("        {");
+            foreach (var fn in obj.Functions)
+            {
+                sb.Append("            Slot.").Append(fn.ClrName).Append(" => \"").Append(EscapeStringLit(fn.FunctionName)).AppendLine("\",");
+            }
+            sb.AppendLine("            _ => throw UnknownSlot(_slot)");
+            sb.AppendLine("        };");
+        }
+        sb.AppendLine();
+
         sb.AppendLine("        protected internal override global::Jint.Native.JsValue Call(global::Jint.Native.JsValue thisObject, global::Jint.Native.JsValue[] arguments)");
         sb.AppendLine("        {");
         if (!singleSlot)

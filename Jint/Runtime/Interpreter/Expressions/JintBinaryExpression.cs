@@ -1120,6 +1120,12 @@ internal abstract class JintBinaryExpression : JintExpression
         => expression is Identifier { Name: "undefined" } identifier
            && identifier.UserData is not Jint.Runtime.Environments.Environment.BindingName { CalculatedValue: not null };
 
+    // 带 JsScope 的执行里 undefined 可由当前 scope 遮蔽，无 scope 时留下的折叠不适用，须按标识符读取。
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsFoldedUndefined(EvaluationContext context, JintIdentifierExpression undefined)
+        => undefined.Identifier.CalculatedValue is not null
+           && context.Engine.ExecutionContext.BindingMode != GlobalBindingMode.InvocationScope;
+
     // typeof only ever returns these interned singletons (JintTypeOfExpression.GetTypeOfString and
     // the unresolvable-reference shortcut), so a mapped literal compares by reference and an
     // unmapped literal can never match — the operand still evaluates for its side effects.
@@ -1250,16 +1256,27 @@ internal abstract class JintBinaryExpression : JintExpression
         private readonly JintExpression _operand;
         private readonly InternalTypes _expectedType;
         private readonly bool _invert;
+        private readonly JintBinaryExpression? _scopedFallback;
 
         public SingletonStrictEqualityExpression(NonLogicalBinaryExpression expression, bool operandIsLeft, InternalTypes expectedType, bool invert) : base(expression)
         {
             _operand = operandIsLeft ? _left : _right;
             _expectedType = expectedType;
             _invert = invert;
+            if (expectedType == InternalTypes.Undefined)
+            {
+                _scopedFallback = invert
+                    ? new StrictlyNotEqualBinaryExpression(expression)
+                    : new StrictlyEqualBinaryExpression(expression);
+            }
         }
 
         protected override object EvaluateInternal(EvaluationContext context)
         {
+            if (_scopedFallback is not null && context.Engine.ExecutionContext.BindingMode == GlobalBindingMode.InvocationScope)
+            {
+                return _scopedFallback.EvaluateWithoutNodeTracking(context);
+            }
             var value = _operand.GetValue(context);
             if (context.IsSuspended())
             {
@@ -1271,6 +1288,10 @@ internal abstract class JintBinaryExpression : JintExpression
 
         public override bool GetBooleanValue(EvaluationContext context)
         {
+            if (_scopedFallback is not null && context.Engine.ExecutionContext.BindingMode == GlobalBindingMode.InvocationScope)
+            {
+                return _scopedFallback.GetBooleanValue(context);
+            }
             var value = _operand.GetValue(context);
             if (context.IsSuspended())
             {
@@ -1297,15 +1318,24 @@ internal abstract class JintBinaryExpression : JintExpression
 
         private readonly JintExpression _operand;
         private readonly bool _invert;
+        private readonly EqualBinaryExpression? _scopedFallback;
 
         public SingletonLooseEqualityExpression(NonLogicalBinaryExpression expression, bool operandIsLeft, bool invert) : base(expression)
         {
             _operand = operandIsLeft ? _left : _right;
             _invert = invert;
+            if ((operandIsLeft ? expression.Right : expression.Left) is Identifier { Name: "undefined" })
+            {
+                _scopedFallback = new EqualBinaryExpression(expression, invert);
+            }
         }
 
         protected override object EvaluateInternal(EvaluationContext context)
         {
+            if (_scopedFallback is not null && context.Engine.ExecutionContext.BindingMode == GlobalBindingMode.InvocationScope)
+            {
+                return _scopedFallback.EvaluateWithoutNodeTracking(context);
+            }
             var value = _operand.GetValue(context);
             if (context.IsSuspended())
             {
@@ -1318,6 +1348,10 @@ internal abstract class JintBinaryExpression : JintExpression
 
         public override bool GetBooleanValue(EvaluationContext context)
         {
+            if (_scopedFallback is not null && context.Engine.ExecutionContext.BindingMode == GlobalBindingMode.InvocationScope)
+            {
+                return _scopedFallback.GetBooleanValue(context);
+            }
             var value = _operand.GetValue(context);
             if (context.IsSuspended())
             {
@@ -1373,7 +1407,7 @@ internal abstract class JintBinaryExpression : JintExpression
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private bool Matches(EvaluationContext context, JsValue value)
         {
-            var equal = _undefined.Identifier.CalculatedValue is not null
+            var equal = IsFoldedUndefined(context, _undefined)
                 ? value._type == InternalTypes.Undefined
                 : value == _undefined.GetValue(context);
             return equal != _invert;
@@ -1407,7 +1441,7 @@ internal abstract class JintBinaryExpression : JintExpression
                 return JsValue.Undefined;
             }
 
-            if (_undefined.Identifier.CalculatedValue is not null && !context.OperatorOverloadingAllowed)
+            if (IsFoldedUndefined(context, _undefined) && !context.OperatorOverloadingAllowed)
             {
                 var nullish = (value._type & NullOrUndefinedOrHtmlDda) != InternalTypes.Empty;
                 return nullish != _invert ? JsBoolean.True : JsBoolean.False;
@@ -1424,7 +1458,7 @@ internal abstract class JintBinaryExpression : JintExpression
                 return false;
             }
 
-            if (_undefined.Identifier.CalculatedValue is not null && !context.OperatorOverloadingAllowed)
+            if (IsFoldedUndefined(context, _undefined) && !context.OperatorOverloadingAllowed)
             {
                 return ((value._type & NullOrUndefinedOrHtmlDda) != InternalTypes.Empty) != _invert;
             }

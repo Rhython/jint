@@ -45,6 +45,7 @@ public sealed class BindFunction : ObjectInstance, IConstructor, ICallable
 
     JsValue ICallable.Call(JsValue thisObject, params JsCallArguments arguments)
     {
+        InvocationScopeProfile.ValidateCallable(_engine, this);
         _engine._stackGuard.EnsureNativeStackHeadroom();
 
         // Per https://tc39.es/ecma262/#sec-bound-function-exotic-objects-call-thisargument-argumentslist
@@ -72,6 +73,7 @@ public sealed class BindFunction : ObjectInstance, IConstructor, ICallable
 
     ObjectInstance IConstructor.Construct(JsCallArguments arguments, JsValue newTarget)
     {
+        InvocationScopeProfile.ValidateCallable(_engine, this);
         _engine._stackGuard.EnsureNativeStackHeadroom();
 
         var target = BoundTargetFunction as IConstructor;

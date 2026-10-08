@@ -352,7 +352,9 @@ internal sealed class JintForStatement : JintIterationStatement<ForStatement>
                 // every binding uninitialized (TDZ re-established); the for-init then initializes them.
                 // Gated on a non-suspendable context so a pooled env never has to round-trip through the
                 // async/generator suspend/resume save-and-restore machinery.
-                var cachedEnv = Interlocked.Exchange(ref _cachedLoopEnv, null);
+                var cachedEnv = engine.InvocationScopeInput is null && engine.ActiveHostContinuationRun is null
+                    ? Interlocked.Exchange(ref _cachedLoopEnv, null)
+                    : null;
                 if (cachedEnv is not null && ReferenceEquals(cachedEnv._engine, engine))
                 {
                     cachedEnv._outerEnv = oldEnv;
@@ -461,7 +463,8 @@ internal sealed class JintForStatement : JintIterationStatement<ForStatement>
 
                 // Cache the pooled environment for the next loop entry (only on clean, non-suspended
                 // completion; a suspended loop may still reference it).
-                if (_canPoolLoopEnv && !context.IsSuspended() && loopEnv!._slots is not null)
+                if (_canPoolLoopEnv && !context.IsSuspended() && loopEnv!._slots is not null
+                    && engine.InvocationScopeInput is null && engine.ActiveHostContinuationRun is null)
                 {
                     Interlocked.Exchange(ref _cachedLoopEnv, loopEnv);
                 }

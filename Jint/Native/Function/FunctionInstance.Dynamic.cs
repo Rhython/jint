@@ -38,6 +38,10 @@ public partial class Function
         FunctionKind kind,
         JsCallArguments arguments)
     {
+        if (_engine.InvocationScopeInput is not null)
+        {
+            Throw.InvalidOperationException("Dynamic code compilation is not supported by invocation scopes.");
+        }
         // TODO var callerContext = _engine.GetExecutionContext(1);
         var callerContext = _engine.ExecutionContext;
         var callerRealm = callerContext.Realm;

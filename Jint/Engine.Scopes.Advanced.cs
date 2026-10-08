@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Jint.Native;
 using Jint.Native.Object;
+using Jint.Runtime;
 
 namespace Jint;
 
@@ -20,19 +21,20 @@ public partial class Engine
         public JsScope CreateScope(ObjectInstance? parent = null)
         {
             // This is value construction, permitted on idle owner turns with pending runs.
-            _engine.VerifyHostContinuationUsable();
+            _engine.ClaimInvocationScopeOwner();
             parent ??= _engine.Realm.GlobalObject;
             var visited = new HashSet<ObjectInstance>();
             for (var current = parent; current is not null; current = current.GetPrototypeOf())
             {
+                Runtime.InvocationScopeProfile.ValidateScopeParent(current);
                 if (!ReferenceEquals(current.Engine, _engine))
                 {
-                    throw new ArgumentException("The scope parent and its prototype chain must belong to this engine.", nameof(parent));
+                    Throw.ArgumentException("The scope parent and its prototype chain must belong to this engine.", nameof(parent));
                 }
 
                 if (!visited.Add(current))
                 {
-                    throw new ArgumentException("The scope parent has a cyclic prototype chain.", nameof(parent));
+                    Throw.ArgumentException("The scope parent has a cyclic prototype chain.", nameof(parent));
                 }
             }
 

@@ -55,6 +55,8 @@ public class Host
             variableEnvironment: realm.GlobalEnv,
             privateEnvironment: null,
             realm: realm,
+            invocationScope: null,
+            bindingMode: GlobalBindingMode.Lexical,
             function: null,
             // The base global context is pushed once at realm init and never popped; it governs
             // strictness for any code that runs before an inner frame is pushed (e.g. engine.Invoke
