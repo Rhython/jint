@@ -124,7 +124,8 @@ public partial class Engine
         {
             foreach (var constraint in _engine._constraints)
             {
-                constraint.Check();
+                if (_engine.ActiveHostContinuationRun is null) constraint.Check();
+                else _engine.CheckHostContinuationConstraint(constraint);
             }
         }
 

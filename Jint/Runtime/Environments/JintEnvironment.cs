@@ -188,8 +188,13 @@ internal static class JintEnvironment
         // Function.PrepareForOrdinaryCall, invoked from ScriptFunction's call/construct paths).
         // Only plain calls (newTarget undefined) rent: the construct path never returns its env to the
         // cache, so renting there would just drain it and starve the next call's reuse.
+        // An initialization-time closure may still reference a cached environment without
+        // reading any of its slots. A continuation must not rent that same object: the closure
+        // would then retain this run's locals even though the continuation never returns it
+        // to the cache. Keep continuation environments separate at rental, not only at return.
         if (state is { EnvironmentMayEscape: false, IsDirectRecursive: false }
-            && newTarget.IsUndefined())
+            && newTarget.IsUndefined()
+            && engine.ActiveHostContinuationRun is null)
         {
             if ((ScriptFunction) f is { _envReuse: { } envReuse } scriptFunction)
             {
@@ -242,7 +247,7 @@ internal static class JintEnvironment
         Interpreter.JintFunctionDefinition.State state)
     {
         // Only plain calls rent — see the sibling comment in NewFunctionEnvironment (construct never returns).
-        var pooled = newTarget.IsUndefined()
+        var pooled = newTarget.IsUndefined() && engine.ActiveHostContinuationRun is null
             ? ((RecursiveEnvPool?) ((ScriptFunction) f)._envReuse)?.TryRent()
             : null;
         if (pooled is not null)

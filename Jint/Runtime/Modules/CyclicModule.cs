@@ -21,7 +21,7 @@ internal sealed record ResolvedBinding(Module Module, string BindingName)
 public abstract class CyclicModule : Module
 {
     private Completion? _evalError;
-    private ExceptionDispatchInfo _hostContinuationEvalException;
+    private ExceptionDispatchInfo _evaluationException;
     private bool _hostContinuationBodyCompleted;
     private int _dfsAncestorIndex;
     internal HashSet<ModuleRequest> _requestedModules;
@@ -42,6 +42,9 @@ public abstract class CyclicModule : Module
     }
 
     internal ModuleStatus Status { get; private set; }
+    internal ExceptionDispatchInfo EvaluationException => _evaluationException ?? _cycleRoot?._evaluationException;
+    internal bool HasEvaluationFailure => _evalError.HasValue || EvaluationException is not null;
+    internal override bool IsEvaluationComplete => Status == ModuleStatus.Evaluated && !HasEvaluationFailure;
 
     internal ref readonly SourceLocation AbnormalCompletionLocation => ref _abnormalCompletionLocation;
 
@@ -72,7 +75,7 @@ public abstract class CyclicModule : Module
     {
         if (Status == ModuleStatus.Evaluated)
         {
-            _hostContinuationEvalException?.Throw();
+            _evaluationException?.Throw();
             return _evalError ?? Completion.Empty();
         }
         if (Status != ModuleStatus.Linked)
@@ -90,7 +93,7 @@ public abstract class CyclicModule : Module
         catch (Exception exception)
         {
             var capturedException = ExceptionDispatchInfo.Capture(exception);
-            RecordHostContinuationEvaluationFailure(stack, capturedException);
+            RecordEvaluationFailure(stack, capturedException);
             throw;
         }
 
@@ -138,6 +141,7 @@ public abstract class CyclicModule : Module
     /// </remarks>
     public override JsValue LoadRequestedModules()
     {
+        _engine.VerifyModuleRecordAccess();
         var capability = PromiseConstructor.NewPromiseCapability(_engine, _realm.Intrinsics.Promise);
 
         // The load-phase promise is engine-internal plumbing: the blocking Import consumes its rejection by
@@ -212,6 +216,7 @@ public abstract class CyclicModule : Module
     /// </summary>
     public override void Link()
     {
+        _engine.VerifyModuleRecordAccess();
         if (Status is ModuleStatus.Linking or ModuleStatus.Evaluating)
         {
             Throw.InvalidOperationException("Error while linking module: Module is already either linking or evaluating");
@@ -287,7 +292,8 @@ public abstract class CyclicModule : Module
     /// </summary>
     public override JsValue Evaluate()
     {
-        _hostContinuationEvalException?.Throw();
+        _engine.VerifyModuleRecordAccess();
+        _evaluationException?.Throw();
         var module = this;
 
         // https://tc39.es/ecma262/#sec-moduleevaluation
@@ -305,7 +311,7 @@ public abstract class CyclicModule : Module
             module = module._cycleRoot;
         }
 
-        module._hostContinuationEvalException?.Throw();
+        module._evaluationException?.Throw();
 
         // Step 5: If module.[[TopLevelCapability]] is not empty, return module.[[TopLevelCapability]].[[Promise]].
         // This handles re-entrant calls (e.g., a module importing itself during evaluation).
@@ -331,7 +337,18 @@ public abstract class CyclicModule : Module
         ref var asyncEvalOrder = ref _engine.ModuleAsyncEvaluationCount;
         module._topLevelCapability = capability;
 
-        var result = module.InnerModuleEvaluation(stack, 0, ref asyncEvalOrder);
+        Completion result;
+        try
+        {
+            result = module.InnerModuleEvaluation(stack, 0, ref asyncEvalOrder);
+        }
+        catch (Exception exception)
+        {
+            // Host exceptions and budgets unwind outside JS completions. Preserve
+            // their identity and terminate every unfinished module on the stack.
+            RecordEvaluationFailure(stack, ExceptionDispatchInfo.Capture(exception));
+            throw;
+        }
 
         if (result.Type != CompletionType.Normal)
         {
@@ -492,10 +509,10 @@ public abstract class CyclicModule : Module
     /// </summary>
     protected internal override Completion InnerModuleEvaluation(Stack<CyclicModule> stack, int index, ref int asyncEvalOrder)
     {
-        if (_hostContinuationEvalException is { } exception)
+        if (_evaluationException is { } exception)
         {
             // 原始 CLR/约束失败不降级为 JS rejection，也必须成为本次导入的所有祖先的失败。
-            RecordHostContinuationEvaluationFailure(stack, exception);
+            RecordEvaluationFailure(stack, exception);
             exception.Throw();
         }
 
@@ -704,13 +721,36 @@ public abstract class CyclicModule : Module
         return new Completion(CompletionType.Normal, index, default);
     }
 
-    private static void RecordHostContinuationEvaluationFailure(Stack<CyclicModule> stack, ExceptionDispatchInfo exception)
+    internal void RecordEvaluationFailure(Exception exception)
+        => RecordEvaluationFailure(new Stack<CyclicModule>([this]), ExceptionDispatchInfo.Capture(exception));
+
+    private static void RecordEvaluationFailure(Stack<CyclicModule> stack, ExceptionDispatchInfo exception)
     {
-        foreach (var module in stack)
+        var pending = new Stack<CyclicModule>(stack);
+        while (pending.Count != 0)
         {
+            var module = pending.Pop();
+            // A later sibling failure must not replace an already recorded JS or
+            // native failure. Importers consistently observe the first terminal error.
+            if (module._evaluationException is not null || module._evalError.HasValue) continue;
             module.Status = ModuleStatus.Evaluated;
-            module._hostContinuationEvalException = exception;
+            module._evaluationException = exception;
+            module._asyncEvaluation = false;
             module._hostContinuationBodyCompleted = false;
+            foreach (var parent in module._asyncParentModules) pending.Push(parent);
+        }
+    }
+
+    private Completion ExecuteModuleWithFailureTracking(PromiseCapability capability = null)
+    {
+        try
+        {
+            return ExecuteModule(capability);
+        }
+        catch (Exception exception)
+        {
+            RecordEvaluationFailure(exception);
+            throw;
         }
     }
 
@@ -742,13 +782,13 @@ public abstract class CyclicModule : Module
 
         // The handlers capture 'this' module - they don't receive it as an argument
         var module = this;
-        var onFullfilled = new ClrFunction(_engine, "fulfilled", (thisObj, args) =>
+        var onFullfilled = new ClrFunction(_engine, _engine.Realm, "fulfilled", (thisObj, args) =>
         {
             AsyncModuleExecutionFulfilled(module);
             return Undefined;
         }, 0, PropertyFlag.Configurable);
 
-        var onRejected = new ClrFunction(_engine, "rejected", (thisObj, args) =>
+        var onRejected = new ClrFunction(_engine, _engine.Realm, "rejected", (thisObj, args) =>
         {
             AsyncModuleExecutionRejected(module, args.At(0));
             return Undefined;
@@ -756,7 +796,7 @@ public abstract class CyclicModule : Module
 
         PromiseOperations.PerformPromiseThen(_engine, (JsPromise) capability.PromiseInstance, onFullfilled, onRejected, null);
 
-        return ExecuteModule(capability);
+        return ExecuteModuleWithFailureTracking(capability);
     }
 
 
@@ -765,6 +805,7 @@ public abstract class CyclicModule : Module
     /// </summary>
     private static void AsyncModuleExecutionFulfilled(CyclicModule module)
     {
+        if (module._evaluationException is not null) return;
         if (module.Status == ModuleStatus.Evaluated)
         {
             if (module._evalError is not null)
@@ -810,7 +851,7 @@ public abstract class CyclicModule : Module
             // module body the spec never runs and resolve a capability that was already rejected.
             if (m.Status == ModuleStatus.Evaluated)
             {
-                if (m._evalError is null)
+                if (!m.HasEvaluationFailure)
                 {
                     Throw.InvalidOperationException("Error while evaluating module: Module is in an invalid state");
                 }
@@ -821,7 +862,7 @@ public abstract class CyclicModule : Module
             }
             else
             {
-                var result = m.ExecuteModule();
+                var result = m.ExecuteModuleWithFailureTracking();
                 if (result.Type != CompletionType.Normal)
                 {
                     AsyncModuleExecutionRejected(m, result.Value);
@@ -849,6 +890,7 @@ public abstract class CyclicModule : Module
     /// </summary>
     private static void AsyncModuleExecutionRejected(CyclicModule module, JsValue error)
     {
+        if (module._evaluationException is not null) return;
         if (module.Status == ModuleStatus.Evaluated)
         {
             if (module._evalError is null)
@@ -894,7 +936,7 @@ public abstract class CyclicModule : Module
     {
         foreach (var m in _asyncParentModules)
         {
-            if (!execList.Contains(m) && m._cycleRoot._evalError is null)
+            if (!execList.Contains(m) && !m.HasEvaluationFailure && !m._cycleRoot.HasEvaluationFailure)
             {
                 if (m.Status != ModuleStatus.EvaluatingAsync ||
                     m._evalError is not null ||
@@ -991,6 +1033,10 @@ public abstract class CyclicModule : Module
         {
             Throw.TypeError(module._realm, "Cannot synchronously evaluate module: module has unfinished async dependencies");
         }
+
+        // A deferred namespace of an already initialized module is a read, not a new
+        // initialization. Preserve those reads when the public evaluation entry is closed.
+        if (module.IsEvaluationComplete) return;
 
         var promise = module.Evaluate();
 

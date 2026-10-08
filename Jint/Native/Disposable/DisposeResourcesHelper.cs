@@ -45,14 +45,14 @@ internal static class DisposeResourcesHelper
             var promise = pending as JsPromise
                 ?? (JsPromise) engine.Realm.Intrinsics.Promise.PromiseResolve(pending);
 
-            var onFulfilled = new ClrFunction(engine, "", (_, args) =>
+            var onFulfilled = new ClrFunction(engine, engine.Realm, "", (_, args) =>
             {
                 var next = continueDispose(args.At(0), false);
                 Drive(engine, next, continueWith, continueDispose);
                 return JsValue.Undefined;
             }, 1, PropertyFlag.Configurable);
 
-            var onRejected = new ClrFunction(engine, "", (_, args) =>
+            var onRejected = new ClrFunction(engine, engine.Realm, "", (_, args) =>
             {
                 var next = continueDispose(args.At(0), true);
                 Drive(engine, next, continueWith, continueDispose);

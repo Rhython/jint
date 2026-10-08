@@ -7,8 +7,17 @@ using Environment = Jint.Runtime.Environments.Environment;
 
 namespace Jint.Runtime.Interpreter.Expressions;
 
-internal sealed class JintIdentifierExpression : JintExpression
+internal sealed class JintIdentifierExpression : JintExpression, Jint.Runtime.Continuations.IHostContinuationCache
 {
+    public void ClearHostContinuationCache()
+    {
+        _cachedEnvironment = null;
+        _cachedSlotEnv = null;
+        _slotChainMemo = null;
+        _nestedChainMemo = null;
+        _numberSlotCache = default;
+    }
+
     private readonly Environment.BindingName _identifier;
     private Environment? _cachedEnvironment;
     private bool _cachedStrict;
@@ -122,6 +131,7 @@ internal sealed class JintIdentifierExpression : JintExpression
     /// </summary>
     internal bool TryReadNumber(EvaluationContext context, out double value)
     {
+        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
         var engine = context.Engine;
         if (_numberSlotCache.TryResolve(engine, engine.ExecutionContext.LexicalEnvironment, _identifier, out var slotEnv, out var slotIndex))
         {
@@ -143,6 +153,7 @@ internal sealed class JintIdentifierExpression : JintExpression
 
     protected override object EvaluateInternal(EvaluationContext context)
     {
+        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
         var engine = context.Engine;
         ref readonly var executionContext = ref engine.ExecutionContext;
         var env = executionContext.LexicalEnvironment;
@@ -176,6 +187,7 @@ internal sealed class JintIdentifierExpression : JintExpression
 
     public override JsValue GetValue(EvaluationContext context)
     {
+        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
         // need to notify correct node when taking shortcut
         context.LastSyntaxElement = _expression;
 
@@ -483,6 +495,7 @@ internal sealed class JintIdentifierExpression : JintExpression
 
             if (ReferenceEquals(search, cachedGlobalEnv))
             {
+                engine.ActiveHostContinuationRun?.TrackCache(this);
                 _nestedChainMemo = new NestedChainMemo(env, next1, next2, next3, engine._envBindingInjectionEpoch);
                 return _cachedGlobalDescriptor;
             }

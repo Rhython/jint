@@ -4,8 +4,13 @@ using Jint.Runtime.Continuations;
 
 namespace Jint.Runtime.Interpreter.Expressions;
 
-internal sealed class JintNewExpression : JintExpression
+internal sealed class JintNewExpression : JintExpression, Jint.Runtime.Continuations.IHostContinuationCache
 {
+    public void ClearHostContinuationCache()
+    {
+        _cachedConstructor = null;
+    }
+
     private readonly ExpressionCache _arguments = new();
     private readonly JintExpression _calleeExpression;
     private readonly bool _zeroArgs;
@@ -42,6 +47,7 @@ internal sealed class JintNewExpression : JintExpression
 
     protected override object EvaluateInternal(EvaluationContext context)
     {
+        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
         var engine = context.Engine;
 
         var hostFrame = engine.ExecutionContext.Suspendable as HostContinuationFrame;

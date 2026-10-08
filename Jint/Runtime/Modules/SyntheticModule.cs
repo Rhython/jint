@@ -9,6 +9,9 @@ internal sealed class SyntheticModule : Module
     private readonly JsValue _obj;
     private readonly ParserOptions? _parserOptions;
     private readonly List<string> _exportNames = ["default"];
+    private bool _evaluated;
+    private bool _linked;
+    internal override bool IsEvaluationComplete => _evaluated;
 
     internal SyntheticModule(Engine engine, Realm realm, JsValue obj, string? location, ParserOptions? parserOptions = null)
         : base(engine, realm, location)
@@ -35,11 +38,13 @@ internal sealed class SyntheticModule : Module
 
     public override void Link()
     {
+        _engine.VerifyModuleRecordAccess();
         InnerModuleLinking(null!, 0);
     }
 
     public override JsValue Evaluate()
     {
+        _engine.VerifyModuleRecordAccess();
         var moduleContext = new ExecutionContext(
             function: null,
             realm: _realm,
@@ -57,6 +62,7 @@ internal sealed class SyntheticModule : Module
         _environment.SetMutableBinding(KnownKeys.Default, _obj, strict: true);
 
         _engine.LeaveExecutionContext();
+        _evaluated = true;
 
         var pc = PromiseConstructor.NewPromiseCapability(_engine, _realm.Intrinsics.Promise);
         pc.Resolve(JsValue.Undefined);
@@ -65,17 +71,22 @@ internal sealed class SyntheticModule : Module
 
     protected internal override int InnerModuleLinking(Stack<CyclicModule> stack, int index)
     {
+        // An already initialized data module can be reached again by a later import graph.
+        // Relinking must not replace its exported value with the uninitialized placeholder.
+        if (_linked) return index;
         foreach (var exportName in _exportNames)
         {
             _environment.CreateMutableBinding(exportName, canBeDeleted: false);
             _environment.InitializeBinding(exportName, Undefined, DisposeHint.Normal);
         }
+        _linked = true;
         return index;
     }
 
     protected internal override Completion InnerModuleEvaluation(Stack<CyclicModule> stack, int index, ref int asyncEvalOrder)
     {
         _environment.SetMutableBinding(KnownKeys.Default, _obj, strict: true);
+        _evaluated = true;
         return new Completion(CompletionType.Normal, index, new Identifier(""));
     }
 }

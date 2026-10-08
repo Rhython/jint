@@ -64,7 +64,7 @@ public partial class InteropTests
         dateInstance.ToDateTime().Should().Be(DateTime.Parse("2021-10-09T00:00:00Z").ToUniversalTime());
     }
 
-    // https://github.com/OrchardCMS/OrchardCore/issues/10648
+    // Host-projected JSON object sequences must retain their values during serialization.
     [Fact]
     public void EngineShouldStringifyAnJObjectListWithValuesCorrectly()
     {

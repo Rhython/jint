@@ -41,9 +41,13 @@ namespace Jint
         public Engine(System.Action<Jint.Engine, Jint.Options> options) { }
         public Jint.Engine.AdvancedOperations Advanced { get; }
         public Jint.Engine.ConstraintOperations Constraints { get; }
+        public Jint.Runtime.Continuations.HostContinuationIdentity? CurrentHostContinuationIdentity { get; }
         public Jint.Runtime.Debugger.DebugHandler Debugger { get; }
         public Jint.Native.Object.ObjectInstance Global { get; }
+        public System.Exception? HostContinuationFailure { get; }
+        public System.Guid HostContinuationGeneration { get; }
         public Jint.Runtime.Intrinsics Intrinsics { get; }
+        public Jint.Runtime.Continuations.HostContinuationDiagnostic? LastHostContinuationDiagnostic { get; }
         public Jint.Engine.ModuleOperations Modules { get; }
         public Jint.Runtime.Interop.ITypeConverter TypeConverter { get; }
         public Jint.Native.JsValue Call(Jint.Native.JsValue callable, params Jint.Native.JsValue[] arguments) { }
@@ -67,6 +71,7 @@ namespace Jint
         public Jint.Engine Execute(string code, string? source = null) { }
         public Jint.Engine Execute(string code, string source, Jint.ScriptParsingOptions parsingOptions) { }
         public System.Threading.Tasks.Task<Jint.Engine> ExecuteAsync(string code, string? source = null, System.Threading.CancellationToken cancellationToken = default) { }
+        public Jint.Runtime.Continuations.HostContinuationIdentity? GetHostContinuationIdentity(System.Threading.Tasks.Task task) { }
         public Jint.Native.JsValue GetValue(string propertyName) { }
         public Jint.Native.JsValue GetValue(Jint.Native.JsValue scope, Jint.Native.JsValue property) { }
         public System.Threading.Tasks.Task<Jint.Native.JsValue> ImportModuleWithHostContinuationsAsync(string specifier, Jint.Runtime.Continuations.IHostContinuationScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
@@ -77,6 +82,8 @@ namespace Jint
         public Jint.Native.JsValue Invoke(string propertyName, object? thisObj, object?[] arguments) { }
         public System.Threading.Tasks.Task<Jint.Native.JsValue> InvokeAsync(string propertyName, params object?[] arguments) { }
         public System.Threading.Tasks.Task<Jint.Native.JsValue> InvokeAsync(string propertyName, System.Threading.CancellationToken cancellationToken, params object?[] arguments) { }
+        public System.Threading.Tasks.Task<Jint.Native.JsValue> InvokeWithHostContinuationsAsync(Jint.Native.JsValue function, Jint.Native.JsValue thisObject, Jint.Native.JsValue[] arguments, Jint.Runtime.Continuations.IHostContinuationScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task<TResult> InvokeWithHostContinuationsAsync<TResult>(Jint.Native.JsValue function, Jint.Native.JsValue thisObject, Jint.Native.JsValue[] arguments, Jint.Runtime.Continuations.IHostContinuationScheduler scheduler, System.Func<Jint.Engine, Jint.Native.JsValue, TResult> completionConverter, System.Threading.CancellationToken cancellationToken = default) { }
         public Jint.Engine SetValue(string name, Jint.Native.JsValue value) { }
         public Jint.Engine SetValue(string name, System.Delegate value) { }
         public Jint.Engine SetValue(string name, System.Type type) { }
@@ -1536,12 +1543,35 @@ namespace Jint.Runtime
 }
 namespace Jint.Runtime.Continuations
 {
+    public sealed class HostContinuationDiagnostic
+    {
+        public bool DisablesEngine { get; }
+        public System.Exception Exception { get; }
+        public Jint.Runtime.Continuations.HostContinuationIdentity? Identity { get; }
+        public Jint.Runtime.Continuations.HostContinuationFailurePhase Phase { get; }
+    }
+    public enum HostContinuationFailurePhase
+    {
+        Request = 0,
+        Operation = 1,
+        ResultConversion = 2,
+        CompletionConversion = 3,
+        Execution = 4,
+        Scheduler = 5,
+        Cleanup = 6,
+        Disposal = 7,
+    }
     public sealed class HostContinuationFunction : Jint.Native.Function.Function
     {
         public HostContinuationFunction(Jint.Engine engine, string name, Jint.Runtime.Continuations.HostContinuationHandler handler, int length = 0, Jint.Runtime.Continuations.HostContinuationResultConverter? resultConverter = null) { }
         protected override Jint.Native.JsValue Call(Jint.Native.JsValue thisObject, Jint.Native.JsValue[] arguments) { }
     }
     public delegate System.Threading.Tasks.ValueTask<object?> HostContinuationHandler(Jint.Native.JsValue thisObject, Jint.Native.JsValue[] arguments, System.Threading.CancellationToken cancellationToken);
+    public sealed class HostContinuationIdentity
+    {
+        public System.Guid EngineGeneration { get; }
+        public Jint.Runtime.Continuations.HostContinuationDiagnostic? LastDiagnostic { get; }
+    }
     public delegate Jint.Native.JsValue HostContinuationResultConverter(Jint.Engine engine, object? result);
     public interface IHostContinuationScheduler
     {

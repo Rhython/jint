@@ -111,7 +111,7 @@ public abstract partial class Function : ObjectInstance, ICallable
         _scriptOrModule = _engine.GetActiveScriptOrModule();
     }
 
-    // for example RavenDB wants to inspect this
+    // Exposed for embedders that inspect a script function declaration.
     public IFunction? FunctionDeclaration => _functionDefinition?.Function;
 
     /// <summary>
@@ -399,8 +399,8 @@ public abstract partial class Function : ObjectInstance, ICallable
     {
         var nameDescriptor = _nameDescriptor;
         if (!force && nameDescriptor != null
-            // a pending descriptor stands for the definition's own (never empty) name
-            && (ReferenceEquals(nameDescriptor, _pendingDescriptor) || UnwrapJsValue(nameDescriptor) != JsString.Empty))
+                // a pending descriptor stands for the definition's own (never empty) name
+                && (ReferenceEquals(nameDescriptor, _pendingDescriptor) || UnwrapJsValue(nameDescriptor) != JsString.Empty))
         {
             return;
         }
@@ -759,7 +759,7 @@ public abstract partial class Function : ObjectInstance, ICallable
     /// type on the lane meant for objects whose own-property set the engine cannot version, and this one keeps
     /// its version accurate itself (below).
     /// </summary>
-    private sealed class ObjectInstanceWithConstructor : ObjectInstance
+    internal sealed class ObjectInstanceWithConstructor : ObjectInstance
     {
         private PropertyDescriptor? _constructor;
 

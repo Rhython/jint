@@ -13,6 +13,7 @@ public sealed class ClrFunction : Function, IEquatable<ClrFunction>
 {
     internal readonly JsCallDelegate _func;
     private readonly bool _bubbleExceptions;
+    private readonly bool _hostSupplied;
 
     public ClrFunction(
         Engine engine,
@@ -22,6 +23,7 @@ public sealed class ClrFunction : Function, IEquatable<ClrFunction>
         PropertyFlag lengthFlags = PropertyFlag.AllForbidden)
         : base(engine, engine.Realm, JsString.CachedCreate(name))
     {
+        _hostSupplied = true;
         _func = func;
 
         _prototype = engine._originalIntrinsics.Function.PrototypeObject;
@@ -46,10 +48,12 @@ public sealed class ClrFunction : Function, IEquatable<ClrFunction>
         Realm realm,
         string name,
         JsCallDelegate func,
-        int length,
-        PropertyFlag lengthFlags = PropertyFlag.AllForbidden)
+        int length = 0,
+        PropertyFlag lengthFlags = PropertyFlag.AllForbidden,
+        bool hostSupplied = false)
         : base(engine, realm, JsString.CachedCreate(name))
     {
+        _hostSupplied = hostSupplied;
         _func = func;
 
         _prototype = realm.Intrinsics.Function.PrototypeObject;
@@ -64,7 +68,18 @@ public sealed class ClrFunction : Function, IEquatable<ClrFunction>
     protected internal override JsValue Call(JsValue thisObject, JsCallArguments arguments)
     {
         _engine._stackGuard.EnsureNativeStackHeadroom();
-        return _bubbleExceptions ? _func(thisObject, arguments) : CallSlow(thisObject, arguments);
+        if (_hostSupplied && _engine.ActiveHostContinuationRun is { } run)
+        {
+            try { return _bubbleExceptions ? _func(thisObject, arguments) : CallSlow(thisObject, arguments); }
+            catch (Exception exception)
+            {
+                run.ReportFailure(Continuations.HostContinuationFailurePhase.Operation, exception);
+                throw;
+            }
+        }
+        // The host exception policy only applies to host delegates. Applying it to a native
+        // implementation can disguise an interpreter failure as a catchable business error.
+        return !_hostSupplied || _bubbleExceptions ? _func(thisObject, arguments) : CallSlow(thisObject, arguments);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

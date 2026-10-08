@@ -25,7 +25,7 @@ internal sealed class WeakRefConstructor : Constructor
         _prototypeDescriptor = new PropertyDescriptor(PrototypeObject, PropertyFlag.AllForbidden);
     }
 
-    private WeakRefPrototype PrototypeObject { get; }
+    internal WeakRefPrototype PrototypeObject { get; }
 
     public override ObjectInstance Construct(JsCallArguments arguments, JsValue newTarget)
     {

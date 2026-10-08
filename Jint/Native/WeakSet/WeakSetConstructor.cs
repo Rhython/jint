@@ -22,7 +22,7 @@ internal sealed class WeakSetConstructor : Constructor
         _prototypeDescriptor = new PropertyDescriptor(PrototypeObject, PropertyFlag.AllForbidden);
     }
 
-    private WeakSetPrototype PrototypeObject { get; }
+    internal WeakSetPrototype PrototypeObject { get; }
 
     /// <summary>
     /// https://tc39.es/ecma262/#sec-weakset-iterable

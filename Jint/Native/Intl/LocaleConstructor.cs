@@ -28,7 +28,7 @@ internal sealed class LocaleConstructor : Constructor
         _prototypeDescriptor = new PropertyDescriptor(PrototypeObject, PropertyFlag.AllForbidden);
     }
 
-    private LocalePrototype PrototypeObject { get; }
+    internal LocalePrototype PrototypeObject { get; }
 
     /// <summary>
     /// https://tc39.es/ecma402/#sec-intl.locale

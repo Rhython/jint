@@ -591,7 +591,7 @@ public partial class Engine
         /// <inheritdoc cref="Add(string,ModuleBuilder)" path="/remarks"/>
         public void Add(string specifier, string code)
         {
-            _engine.VerifyHostContinuationThreadAccess();
+            _engine.VerifySharedModuleAccess();
             var moduleBuilder = new ModuleBuilder(_engine, specifier);
             moduleBuilder.AddSource(code);
             Add(specifier, moduleBuilder);
@@ -603,7 +603,7 @@ public partial class Engine
         /// <inheritdoc cref="Add(string,ModuleBuilder)" path="/remarks"/>
         public void Add(string specifier, Action<ModuleBuilder> buildModule)
         {
-            _engine.VerifyHostContinuationThreadAccess();
+            _engine.VerifySharedModuleAccess();
             var moduleBuilder = new ModuleBuilder(_engine, specifier);
             buildModule(moduleBuilder);
             Add(specifier, moduleBuilder);
@@ -643,7 +643,7 @@ public partial class Engine
         /// </remarks>
         public void Add(string specifier, ModuleBuilder moduleBuilder)
         {
-            _engine.VerifyHostContinuationThreadAccess();
+            _engine.VerifySharedModuleAccess();
             _builders.Add(specifier, moduleBuilder);
             _buildersVersion++;
         }
@@ -660,7 +660,7 @@ public partial class Engine
         /// </remarks>
         public ObjectInstance Import(string specifier)
         {
-            _engine.VerifyHostContinuationThreadAccess();
+            _engine.VerifySharedModuleAccess();
             return Import(specifier, referencingModuleLocation: null);
         }
 
@@ -753,7 +753,7 @@ public partial class Engine
         /// <inheritdoc cref="StartImport(string)" />
         public ModuleImportOperation StartImport(string specifier, string? referencingModuleLocation)
         {
-            _engine.VerifyHostContinuationThreadAccess();
+            _engine.VerifySharedModuleAccess();
             var request = new ModuleRequest(specifier, []);
             var capability = PromiseConstructor.NewPromiseCapability(_engine, _engine.Realm.Intrinsics.Promise);
             var payload = new DynamicImportPayload(_engine, request, capability);
@@ -776,17 +776,17 @@ public partial class Engine
                 capability.Reject(_engine.Realm.Intrinsics.Error.Construct(ex.Message));
             }
 
-            var operation = new ModuleImportOperation(_engine, capability.PromiseInstance);
+            var operation = new ModuleImportOperation(_engine, capability.PromiseInstance, payload);
 
             // Reactions rather than polling, so that the operation is also what marks the rejection handled and
             // a failed import does not read as an unhandled promise rejection to a host watching for those.
-            var onFulfilled = new ClrFunction(_engine, "", (_, args) =>
+            var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
             {
                 operation.Fulfil(args.At(0));
                 return JsValue.Undefined;
             }, 1, PropertyFlag.Configurable);
 
-            var onRejected = new ClrFunction(_engine, "", (_, args) =>
+            var onRejected = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
             {
                 operation.Fail(args.At(0));
                 return JsValue.Undefined;

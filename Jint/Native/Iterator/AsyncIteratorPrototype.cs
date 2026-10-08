@@ -254,7 +254,7 @@ internal sealed partial class AsyncIteratorPrototype : Prototype
 
         var capturedCounter = counter;
 
-        var onFulfilled = new ClrFunction(_engine, "", (_, args) =>
+        var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
         {
             try
             {
@@ -283,7 +283,7 @@ internal sealed partial class AsyncIteratorPrototype : Prototype
             }
         }, 1, PropertyFlag.Configurable);
 
-        var onRejected = new ClrFunction(_engine, "", (_, args) =>
+        var onRejected = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
         {
             promiseCapability.Reject(args.At(0));
             return Undefined;
@@ -304,13 +304,13 @@ internal sealed partial class AsyncIteratorPrototype : Prototype
     {
         var resultPromise = (JsPromise) _engine.Realm.Intrinsics.Promise.PromiseResolve(callbackResult);
 
-        var onFulfilled = new ClrFunction(_engine, "", (_, innerArgs) =>
+        var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, innerArgs) =>
         {
             onResolved(innerArgs.At(0));
             return Undefined;
         }, 1, PropertyFlag.Configurable);
 
-        var onRejected = new ClrFunction(_engine, "", (_, innerArgs) =>
+        var onRejected = new ClrFunction(_engine, _engine.Realm, "", (_, innerArgs) =>
         {
             try { iterated.Close(CompletionType.Throw); } catch (Exception closeError) when (!Throw.MustPropagateHostException(closeError)) { /* ignore */ }
             promiseCapability.Reject(innerArgs.At(0));
@@ -377,7 +377,7 @@ internal sealed partial class AsyncIteratorPrototype : Prototype
                 return promiseCapability.PromiseInstance;
             }
 
-            var onFulfilled = new ClrFunction(_engine, "", (_, _) => Undefined, 1, PropertyFlag.Configurable);
+            var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, _) => Undefined, 1, PropertyFlag.Configurable);
             PromiseOperations.PerformPromiseThen(_engine, resultWrapper, onFulfilled, null!, promiseCapability);
         }
 

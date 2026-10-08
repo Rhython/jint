@@ -153,6 +153,50 @@ try
         throw new InvalidOperationException("普通 CLR 异步方法未在 owner 线程恢复。");
     }
     Console.WriteLine("HOST_CONTINUATION_CLR_METHOD_AOT_OK:" + automaticResult);
+
+    using var shared = new Engine();
+    var pending = new Dictionary<string, TaskCompletionSource<int>>();
+    var identities = new Dictionary<string, HostContinuationIdentity>();
+    shared.SetValue("wait", shared.Advanced.CreateHostContinuationFunction<string, int>(
+        "wait", static (_, arguments) => arguments[0].AsString(),
+        (name, _) =>
+        {
+            var source = new TaskCompletionSource<int>();
+            pending.Add(name, source);
+            identities.Add(name, shared.CurrentHostContinuationIdentity!);
+            return new ValueTask<int>(source.Task);
+        }, static (_, value) => value));
+    shared.Modules.Add("catalog", """
+        const math = Math;
+        const trim = String.prototype.trim;
+        let fixed = 7;
+        let text = 'a'; text += 'b';
+        export function run(ctx) { let local = ctx; return local + ':' + (math.max(0, fixed) + wait(ctx)); }
+        export function write() { text = text + '!'; }
+        export function read() { return text; }
+        """);
+    shared.Modules.Add("unsupported", "const hidden = new Proxy({}, {}); export function run() { return hidden; }");
+    var catalog = shared.Modules.Import("catalog");
+    shared.Modules.Import("unsupported");
+    var entry = catalog.Get("run");
+    var write = catalog.Get("write");
+    var read = catalog.Get("read");
+    var first = shared.InvokeWithHostContinuationsAsync(entry, JsValue.Undefined, ["a"], scheduler,
+        static (_, value) => value.AsString());
+    var second = shared.InvokeWithHostContinuationsAsync(entry, JsValue.Undefined, ["b"], scheduler,
+        static (_, value) => value.AsString());
+    pending["b"].SetResult(20);
+    scheduler.RunUntil(() => second.IsCompleted, TimeSpan.FromSeconds(10));
+    pending["a"].SetResult(10);
+    scheduler.RunUntil(() => first.IsCompleted, TimeSpan.FromSeconds(10));
+    if (first.GetAwaiter().GetResult() != "a:17" || second.GetAwaiter().GetResult() != "b:27"
+        || ReferenceEquals(identities["a"], identities["b"]) || shared.CurrentHostContinuationIdentity is not null)
+    {
+        throw new InvalidOperationException("Shared function runs lost their isolated state or identity.");
+    }
+    Console.WriteLine("SHARED_SCRIPT_RUNTIME_AOT_OK:a:17:b:27");
+    if (!ReferenceEquals(shared.GetHostContinuationIdentity(first), identities["a"]))
+        throw new InvalidOperationException("Task identity does not identify its run.");
     return 0;
 }
 catch (Exception exception)

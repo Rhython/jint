@@ -38,7 +38,7 @@ public partial class InteropTests
     [Fact]
     public void EngineShouldStringifyAnJObjectArrayWithValuesCorrectly()
     {
-        //https://github.com/OrchardCMS/OrchardCore/issues/10648
+        // Host arrays of dynamic records must retain their values during JSON serialization.
         var engine = new Engine();
         var queryResults = new List<dynamic>();
         queryResults.Add(new { Text = "Text1", Value = 1 });

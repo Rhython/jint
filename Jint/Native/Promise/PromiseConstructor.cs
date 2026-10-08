@@ -41,6 +41,7 @@ internal sealed partial class PromiseConstructor : Constructor
     /// </summary>
     public override ObjectInstance Construct(JsCallArguments arguments, JsValue newTarget)
     {
+        _engine.RejectSharedRunAsyncBoundary();
         if (newTarget.IsUndefined())
         {
             Throw.TypeError(_realm, "Promise constructor cannot be invoked without 'new'");
@@ -119,6 +120,7 @@ internal sealed partial class PromiseConstructor : Constructor
     /// </summary>
     private JsValue PromiseResolve(JsValue thisObject, JsValue x)
     {
+        _engine.RejectSharedRunAsyncBoundary();
         if (x.IsPromise())
         {
             var xConstructor = x.Get(CommonProperties.Constructor);
@@ -310,7 +312,7 @@ internal sealed partial class PromiseConstructor : Constructor
 
             if (allSettled)
             {
-                var onFulfilled = new ClrFunction(_engine, "", (_, args) =>
+                var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
                 {
                     if (!alreadyCalled)
                     {
@@ -329,7 +331,7 @@ internal sealed partial class PromiseConstructor : Constructor
                     return Undefined;
                 }, 1, PropertyFlag.Configurable);
 
-                var onRejected = new ClrFunction(_engine, "", (_, args) =>
+                var onRejected = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
                 {
                     if (!alreadyCalled)
                     {
@@ -364,7 +366,7 @@ internal sealed partial class PromiseConstructor : Constructor
             }
             else
             {
-                var onFulfilled = new ClrFunction(_engine, "", (_, args) =>
+                var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
                 {
                     if (!alreadyCalled)
                     {
@@ -531,7 +533,7 @@ internal sealed partial class PromiseConstructor : Constructor
 
                     var alreadyCalled = false;
                     var onSuccess =
-                        new ClrFunction(_engine, "", (_, args) =>
+                        new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
                         {
                             if (!alreadyCalled)
                             {
@@ -633,7 +635,7 @@ internal sealed partial class PromiseConstructor : Constructor
 
                     var alreadyCalled = false;
                     var onSuccess =
-                        new ClrFunction(_engine, "", (_, args) =>
+                        new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
                         {
                             if (!alreadyCalled)
                             {
@@ -650,7 +652,7 @@ internal sealed partial class PromiseConstructor : Constructor
                             return Undefined;
                         }, 1, PropertyFlag.Configurable);
                     var onFailure =
-                        new ClrFunction(_engine, "", (_, args) =>
+                        new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
                         {
                             if (!alreadyCalled)
                             {
@@ -762,7 +764,7 @@ internal sealed partial class PromiseConstructor : Constructor
                     var alreadyCalled = false;
 
                     var onError =
-                        new ClrFunction(_engine, "", (_, args) =>
+                        new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
                         {
                             if (!alreadyCalled)
                             {
@@ -953,7 +955,7 @@ internal sealed partial class PromiseConstructor : Constructor
             return Undefined;
         }
 
-        var executor = new ClrFunction(engine, "", Executor, 2, PropertyFlag.Configurable);
+        var executor = new ClrFunction(engine, engine.Realm, "", Executor, 2, PropertyFlag.Configurable);
 
         var instance = ctor.Construct([executor], c);
 

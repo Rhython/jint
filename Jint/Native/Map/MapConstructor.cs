@@ -26,7 +26,7 @@ public sealed partial class MapConstructor : Constructor
         _prototypeDescriptor = new PropertyDescriptor(PrototypeObject, PropertyFlag.AllForbidden);
     }
 
-    private MapPrototype PrototypeObject { get; }
+    internal MapPrototype PrototypeObject { get; }
 
     protected override void Initialize()
     {

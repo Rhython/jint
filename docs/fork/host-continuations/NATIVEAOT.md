@@ -43,7 +43,7 @@ dotnet publish Jint.HostContinuations.AotSmoke/Jint.HostContinuations.AotSmoke.c
 ./artifacts/publish/Jint.HostContinuations.AotSmoke/release_linux-x64/Jint.HostContinuations.AotSmoke
 ```
 
-路径遵循仓库默认 artifacts 输出配置；若自行覆盖输出路径，应执行实际 publish 目录中的程序。程序预期打印 `HOST_CONTINUATION_AOT_OK:sent:payload` 和 `HOST_CONTINUATION_CLR_METHOD_AOT_OK:task:value-task:undefined:undefined`；必须同时检查 publish、运行退出码及真实输出，不能仅凭存在二进制判断成功。每个目标 RID 都需独立发布和运行，这些命令不声明任何平台已经验证。
+路径遵循仓库默认 artifacts 输出配置；若自行覆盖输出路径，应执行实际 publish 目录中的程序。程序预期打印 `HOST_CONTINUATION_AOT_OK:sent:payload` 和 `HOST_CONTINUATION_CLR_METHOD_AOT_OK:task:value-task:undefined:undefined`；共享函数 smoke 还输出 `SHARED_SCRIPT_RUNTIME_AOT_OK:a:17:b:27`。必须同时检查 publish、运行退出码及真实输出，不能仅凭存在二进制判断成功。每个目标 RID 都需独立发布和运行，这些命令不声明任何平台已经验证。
 
 ## Smoke 的保留和警告边界
 

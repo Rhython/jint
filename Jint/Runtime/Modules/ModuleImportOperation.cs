@@ -25,6 +25,8 @@ namespace Jint.Runtime.Modules;
 public sealed class ModuleImportOperation
 {
     private readonly Engine _engine;
+    private readonly DynamicImportPayload _payload;
+    private System.Runtime.ExceptionServices.ExceptionDispatchInfo? _evaluationException;
 
     /// <summary>
     /// The evaluation cycle the import was started in. Once the engine has moved past it, no turn of the
@@ -37,9 +39,10 @@ public sealed class ModuleImportOperation
     private ObjectInstance? _namespace;
     private JsValue? _error;
 
-    internal ModuleImportOperation(Engine engine, JsValue promise)
+    internal ModuleImportOperation(Engine engine, JsValue promise, DynamicImportPayload payload)
     {
         _engine = engine;
+        _payload = payload;
         _generation = engine.EventLoopGeneration;
         Promise = promise;
     }
@@ -52,6 +55,9 @@ public sealed class ModuleImportOperation
     /// An import abandoned by <c>Engine.Advanced.RestoreGlobalSnapshot</c> (see <see cref="IsCompleted"/>)
     /// fails the operation but leaves this promise pending forever: settling it would run the ended cycle's
     /// reactions against the restored globals, which is the very thing the restore fenced off.
+    /// A native evaluation exception likewise aborts the host entry without settling the JavaScript
+    /// promise. The operation still becomes faulted and GetResult rethrows that original exception;
+    /// an execution budget must not become a script-catchable promise rejection.
     /// </remarks>
     public JsValue Promise { get; }
 
@@ -108,7 +114,7 @@ public sealed class ModuleImportOperation
     }
 
     /// <summary>
-    /// The imported module's namespace.
+    /// The imported module's namespace. A native evaluation failure rethrows its original CLR exception.
     /// </summary>
     /// <exception cref="InvalidOperationException">The import has not finished yet.</exception>
     /// <exception cref="PromiseRejectedException">The import failed.</exception>
@@ -118,6 +124,8 @@ public sealed class ModuleImportOperation
         {
             Throw.InvalidOperationException("The module import has not completed. Give the engine turns with engine.Advanced.ProcessTasks() until IsCompleted is true, or await Engine.Modules.ImportAsync instead.");
         }
+
+        _evaluationException?.Throw();
 
         if (IsFaulted)
         {
@@ -137,6 +145,11 @@ public sealed class ModuleImportOperation
     /// </summary>
     private void ObserveAbandonment()
     {
+        if (!_completed && _payload.Module is CyclicModule { EvaluationException: { } exception })
+        {
+            _evaluationException = exception;
+            Fail(_engine.Realm.Intrinsics.Error.Construct(exception.SourceException.Message));
+        }
         if (_completed || _engine.EventLoopGeneration == _generation)
         {
             return;

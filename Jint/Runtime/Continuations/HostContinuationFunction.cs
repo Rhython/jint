@@ -52,7 +52,7 @@ public sealed class HostContinuationFunction : Function
         HostContinuationHandler handler,
         int length = 0,
         HostContinuationResultConverter? resultConverter = null)
-        : base(engine, engine.Realm, JsString.CachedCreate(ValidateName(name)))
+        : base(ValidateEngine(engine), engine.Realm, JsString.CachedCreate(ValidateName(name)))
     {
         if (handler is null)
         {
@@ -67,6 +67,13 @@ public sealed class HostContinuationFunction : Function
         _resultConverter = resultConverter ?? DefaultResultConverter;
         _prototype = engine._originalIntrinsics.Function.PrototypeObject;
         _length = PropertyDescriptor.AllForbiddenDescriptor.ForNumber(length);
+    }
+
+    private static Engine ValidateEngine(Engine engine)
+    {
+        if (engine is null) Throw.ArgumentNullException(nameof(engine));
+        engine.VerifyHostContinuationThreadAccess();
+        return engine;
     }
 
     private static string ValidateName(string name)

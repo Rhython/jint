@@ -500,7 +500,7 @@ internal sealed class AsyncGeneratorInstance : ObjectInstance, ISuspendable
         }
 
         // Create fulfillment handler
-        var onFulfilled = new ClrFunction(_engine, "", (thisObj, args) =>
+        var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (thisObj, args) =>
         {
             _asyncGeneratorState = AsyncGeneratorState.Completed;
             var resolvedValue = args.At(0);
@@ -510,7 +510,7 @@ internal sealed class AsyncGeneratorInstance : ObjectInstance, ISuspendable
         }, 1, PropertyFlag.Configurable);
 
         // Create rejection handler
-        var onRejected = new ClrFunction(_engine, "", (thisObj, args) =>
+        var onRejected = new ClrFunction(_engine, _engine.Realm, "", (thisObj, args) =>
         {
             _asyncGeneratorState = AsyncGeneratorState.Completed;
             var rejectedValue = args.At(0);
@@ -604,7 +604,7 @@ internal sealed class AsyncGeneratorInstance : ObjectInstance, ISuspendable
         var promise = (JsPromise) _engine.Realm.Intrinsics.Promise.PromiseResolve(value);
 
         // Create fulfillment handler
-        var onFulfilled = new ClrFunction(_engine, "", (thisObj, args) =>
+        var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (thisObj, args) =>
         {
             var awaitedValue = args.At(0);
             // Clear the current promise capability before resolving
@@ -620,7 +620,7 @@ internal sealed class AsyncGeneratorInstance : ObjectInstance, ISuspendable
         // yielded, so a rejection is the yield expression's throw completion, in the body, as an `await` of the same
         // promise's would be. The body resumes at the yield and decides the request's fate; only a throw nothing in it
         // catches completes the generator and rejects the request (sebastienros/jint#4369).
-        var onRejected = new ClrFunction(_engine, "", (thisObj, args) =>
+        var onRejected = new ClrFunction(_engine, _engine.Realm, "", (thisObj, args) =>
         {
             _asyncGeneratorState = AsyncGeneratorState.Executing;
             ResumeWithAbruptCompletion(CompletionType.Throw, args.At(0), promiseCapability);

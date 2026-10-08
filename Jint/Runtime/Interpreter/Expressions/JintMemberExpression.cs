@@ -13,8 +13,20 @@ namespace Jint.Runtime.Interpreter.Expressions;
 /// <summary>
 /// http://www.ecma-international.org/ecma-262/5.1/#sec-11.2.1
 /// </summary>
-internal sealed class JintMemberExpression : JintExpression
+internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Continuations.IHostContinuationCache
 {
+    public void ClearHostContinuationCache()
+    {
+        _cachedShape = null;
+        _cachedReadObject = null;
+        _cachedReadDescriptor = null;
+        _cachedProtoReceiver = null;
+        _cachedProtoHolder = null;
+        _cachedProtoDescriptor = null;
+        _cachedWrapper = null;
+        _cachedWrapperDescriptor = null;
+    }
+
     private readonly MemberExpression _memberExpression;
     private readonly JintExpression _objectExpression;
     private readonly JintExpression? _propertyExpression;
@@ -429,6 +441,7 @@ internal sealed class JintMemberExpression : JintExpression
     /// </summary>
     public override JsValue GetValue(EvaluationContext context)
     {
+        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
         // Fast path for common property reads (e.g. obj.prop) where we can avoid creating and resolving a Reference.
         var engine = context.Engine;
         if (_propertyExpression is null
@@ -744,6 +757,7 @@ internal sealed class JintMemberExpression : JintExpression
     /// </summary>
     internal JsValue GetCalleeForCall(EvaluationContext context, out JsValue thisObject)
     {
+        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
         var determinedProperty = (JsString) _determinedProperty!;
 
         var baseValue = _objectExpression.GetValue(context);
@@ -1189,6 +1203,7 @@ internal sealed class JintMemberExpression : JintExpression
     /// </summary>
     internal bool TryAssignFast(EvaluationContext context, JintExpression right, out JsValue result)
     {
+        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
         var engine = context.Engine;
 
         // Same eligibility as GetValue's primary fast path, minus its custom-resolver gate, plus the

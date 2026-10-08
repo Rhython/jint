@@ -54,7 +54,7 @@
 
 - inline callback：运行时拒绝；
 - 错线程 callback：completion fault，Engine 隔离；
-- `Post` 抛异常：run fault；
+- owner 上 `Post` 抛异常：目标 run fault，片段内延后清理；非 owner 上失败禁用 Engine；
 - event loop 永不消费：Task 永不完成，需宿主 watchdog/cancel；
 - event loop shutdown：应先 cancel/Dispose 所有 Engine。
 

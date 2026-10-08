@@ -1,5 +1,7 @@
 # 隐式宿主 continuation
 
+同 Engine 多函数 run 和破坏性变化见[共享脚本运行时](SHARED-RUNTIME.md)。函数 run 使用 `InvokeWithHostContinuationsAsync` 调用已保存的 Function。
+
 本目录说明 Jint fork 的实验性宿主 continuation 扩展。上游基点、运行时／测试目标框架和普通构建入口见 [fork 总览](../README.md)。
 
 ## 执行模型

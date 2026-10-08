@@ -92,13 +92,13 @@ internal abstract class AsyncIteratorHelper : ObjectInstance
                     var returnResult = returnMethod.Call(iterator, Arguments.Empty);
                     var returnPromise = (JsPromise) _engine.Realm.Intrinsics.Promise.PromiseResolve(returnResult);
 
-                    var onFulfilled = new ClrFunction(_engine, "", (_, _) =>
+                    var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, _) =>
                     {
                         promiseCapability.Resolve(CreateIteratorResult(Undefined, done: true));
                         return Undefined;
                     }, 1, PropertyFlag.Configurable);
 
-                    var onRejected = new ClrFunction(_engine, "", (_, args) =>
+                    var onRejected = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
                     {
                         promiseCapability.Reject(args.At(0));
                         return Undefined;
@@ -203,7 +203,7 @@ internal sealed class AsyncMapIterator : AsyncIteratorHelper
         var nextPromise = CallIteratorNext();
         var self = this;
 
-        var onFulfilled = new ClrFunction(_engine, "", (_, args) =>
+        var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
         {
             try
             {
@@ -239,13 +239,13 @@ internal sealed class AsyncMapIterator : AsyncIteratorHelper
                 // The mapped value could be a promise, so resolve it
                 var mappedPromise = (JsPromise) self._engine.Realm.Intrinsics.Promise.PromiseResolve(mapped);
 
-                var onMappedFulfilled = new ClrFunction(self._engine, "", (_, innerArgs) =>
+                var onMappedFulfilled = new ClrFunction(self._engine, self._engine.Realm, "", (_, innerArgs) =>
                 {
                     self.ResolveYield(promiseCapability, innerArgs.At(0));
                     return Undefined;
                 }, 1, PropertyFlag.Configurable);
 
-                var onMappedRejected = new ClrFunction(self._engine, "", (_, innerArgs) =>
+                var onMappedRejected = new ClrFunction(self._engine, self._engine.Realm, "", (_, innerArgs) =>
                 {
                     self.RejectWithError(promiseCapability, innerArgs.At(0));
                     return Undefined;
@@ -261,7 +261,7 @@ internal sealed class AsyncMapIterator : AsyncIteratorHelper
             }
         }, 1, PropertyFlag.Configurable);
 
-        var onRejected = new ClrFunction(_engine, "", (_, args) =>
+        var onRejected = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
         {
             self.RejectWithError(promiseCapability, args.At(0));
             return Undefined;
@@ -293,7 +293,7 @@ internal sealed class AsyncFilterIterator : AsyncIteratorHelper
         var nextPromise = CallIteratorNext();
         var self = this;
 
-        var onFulfilled = new ClrFunction(_engine, "", (_, args) =>
+        var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
         {
             try
             {
@@ -328,7 +328,7 @@ internal sealed class AsyncFilterIterator : AsyncIteratorHelper
 
                 var selectedPromise = (JsPromise) self._engine.Realm.Intrinsics.Promise.PromiseResolve(selected);
 
-                var onSelectedFulfilled = new ClrFunction(self._engine, "", (_, innerArgs) =>
+                var onSelectedFulfilled = new ClrFunction(self._engine, self._engine.Realm, "", (_, innerArgs) =>
                 {
                     var resolvedSelected = innerArgs.At(0);
                     if (TypeConverter.ToBoolean(resolvedSelected))
@@ -354,7 +354,7 @@ internal sealed class AsyncFilterIterator : AsyncIteratorHelper
                     return Undefined;
                 }, 1, PropertyFlag.Configurable);
 
-                var onSelectedRejected = new ClrFunction(self._engine, "", (_, innerArgs) =>
+                var onSelectedRejected = new ClrFunction(self._engine, self._engine.Realm, "", (_, innerArgs) =>
                 {
                     self.RejectWithError(promiseCapability, innerArgs.At(0));
                     return Undefined;
@@ -370,7 +370,7 @@ internal sealed class AsyncFilterIterator : AsyncIteratorHelper
             }
         }, 1, PropertyFlag.Configurable);
 
-        var onRejected = new ClrFunction(_engine, "", (_, args) =>
+        var onRejected = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
         {
             self.RejectWithError(promiseCapability, args.At(0));
             return Undefined;
@@ -407,7 +407,7 @@ internal sealed class AsyncTakeIterator : AsyncIteratorHelper
         var nextPromise = CallIteratorNext();
         var self = this;
 
-        var onFulfilled = new ClrFunction(_engine, "", (_, args) =>
+        var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
         {
             try
             {
@@ -437,7 +437,7 @@ internal sealed class AsyncTakeIterator : AsyncIteratorHelper
             }
         }, 1, PropertyFlag.Configurable);
 
-        var onRejected = new ClrFunction(_engine, "", (_, args) =>
+        var onRejected = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
         {
             self.RejectWithError(promiseCapability, args.At(0));
             return Undefined;
@@ -471,7 +471,7 @@ internal sealed class AsyncDropIterator : AsyncIteratorHelper
         var nextPromise = CallIteratorNext();
         var self = this;
 
-        var onFulfilled = new ClrFunction(_engine, "", (_, args) =>
+        var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
         {
             try
             {
@@ -512,7 +512,7 @@ internal sealed class AsyncDropIterator : AsyncIteratorHelper
             }
         }, 1, PropertyFlag.Configurable);
 
-        var onRejected = new ClrFunction(_engine, "", (_, args) =>
+        var onRejected = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
         {
             self.RejectWithError(promiseCapability, args.At(0));
             return Undefined;
@@ -560,13 +560,13 @@ internal sealed class AsyncFlatMapIterator : AsyncIteratorHelper
                     var returnResult = returnMethod.Call(iterator, Arguments.Empty);
                     var returnPromise = (JsPromise) _engine.Realm.Intrinsics.Promise.PromiseResolve(returnResult);
 
-                    var onFulfilled = new ClrFunction(_engine, "", (_, _) =>
+                    var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, _) =>
                     {
                         promiseCapability.Resolve(CreateIteratorResult(Undefined, done: true));
                         return Undefined;
                     }, 1, PropertyFlag.Configurable);
 
-                    var onRejected = new ClrFunction(_engine, "", (_, args) =>
+                    var onRejected = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
                     {
                         promiseCapability.Reject(args.At(0));
                         return Undefined;
@@ -616,7 +616,7 @@ internal sealed class AsyncFlatMapIterator : AsyncIteratorHelper
             var innerPromise = (JsPromise) _engine.Realm.Intrinsics.Promise.PromiseResolve(innerResult);
             var self = this;
 
-            var onInnerFulfilled = new ClrFunction(_engine, "", (_, args) =>
+            var onInnerFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
             {
                 try
                 {
@@ -648,7 +648,7 @@ internal sealed class AsyncFlatMapIterator : AsyncIteratorHelper
                 }
             }, 1, PropertyFlag.Configurable);
 
-            var onInnerRejected = new ClrFunction(_engine, "", (_, args) =>
+            var onInnerRejected = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
             {
                 self._innerIterator = null;
                 self.RejectWithError(promiseCapability, args.At(0));
@@ -663,7 +663,7 @@ internal sealed class AsyncFlatMapIterator : AsyncIteratorHelper
         var nextPromise = CallIteratorNext();
         var outerSelf = this;
 
-        var onFulfilled = new ClrFunction(_engine, "", (_, args) =>
+        var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
         {
             try
             {
@@ -698,7 +698,7 @@ internal sealed class AsyncFlatMapIterator : AsyncIteratorHelper
 
                 var mappedPromise = (JsPromise) outerSelf._engine.Realm.Intrinsics.Promise.PromiseResolve(mapped);
 
-                var onMappedFulfilled = new ClrFunction(outerSelf._engine, "", (_, innerArgs) =>
+                var onMappedFulfilled = new ClrFunction(outerSelf._engine, outerSelf._engine.Realm, "", (_, innerArgs) =>
                 {
                     try
                     {
@@ -753,7 +753,7 @@ internal sealed class AsyncFlatMapIterator : AsyncIteratorHelper
                     }
                 }, 1, PropertyFlag.Configurable);
 
-                var onMappedRejected = new ClrFunction(outerSelf._engine, "", (_, innerArgs) =>
+                var onMappedRejected = new ClrFunction(outerSelf._engine, outerSelf._engine.Realm, "", (_, innerArgs) =>
                 {
                     outerSelf.RejectWithError(promiseCapability, innerArgs.At(0));
                     return Undefined;
@@ -769,7 +769,7 @@ internal sealed class AsyncFlatMapIterator : AsyncIteratorHelper
             }
         }, 1, PropertyFlag.Configurable);
 
-        var onRejected = new ClrFunction(_engine, "", (_, args) =>
+        var onRejected = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
         {
             outerSelf.RejectWithError(promiseCapability, args.At(0));
             return Undefined;

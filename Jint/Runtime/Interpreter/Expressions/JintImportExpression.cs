@@ -57,6 +57,7 @@ internal sealed class JintImportExpression : JintExpression
     /// </summary>
     protected override object EvaluateInternal(EvaluationContext context)
     {
+        context.Engine.VerifyDynamicImportAllowed();
         var referrer = context.Engine.GetActiveScriptOrModule();
         var specifier = _specifierExpression.GetValue(context);
         var options = _optionsExpression?.GetValue(context) ?? JsValue.Undefined;

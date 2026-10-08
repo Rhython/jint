@@ -25,7 +25,7 @@ internal sealed class DataViewConstructor : Constructor
         _prototypeDescriptor = new PropertyDescriptor(PrototypeObject, PropertyFlag.AllForbidden);
     }
 
-    private DataViewPrototype PrototypeObject { get; }
+    internal DataViewPrototype PrototypeObject { get; }
 
     public override ObjectInstance Construct(JsCallArguments arguments, JsValue newTarget)
     {

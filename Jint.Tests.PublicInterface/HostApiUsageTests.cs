@@ -7,9 +7,9 @@ using Jint.Runtime.Interop;
 namespace Jint.Tests.PublicInterface;
 
 /// <summary>
-/// Tests related to functionality that RavenDB needs exposed.
+/// Tests for the public script construction, interop and constraint APIs used by embedders.
 /// </summary>
-public class RavenApiUsageTests
+public class HostApiUsageTests
 {
     [Fact]
     public void CanBuildCustomScriptFunctionInstance()

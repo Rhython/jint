@@ -867,16 +867,29 @@ internal sealed class SuspendDataDictionary
         var data = _data;
         _dataKey = null;
         _data = null;
-        data?.Cleanup(engine);
 
+        Exception? failure = null;
+        Cleanup(data);
         if (_moreData is not null)
         {
             foreach (var more in _moreData.Values)
             {
-                more.Cleanup(engine);
+                Cleanup(more);
             }
 
             _moreData.Clear();
+        }
+
+        if (failure is not null)
+        {
+            engine.DisableHostContinuations(failure);
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+
+        void Cleanup(SuspendData? parked)
+        {
+            try { parked?.Cleanup(engine); }
+            catch (Exception exception) { failure ??= exception; }
         }
     }
 

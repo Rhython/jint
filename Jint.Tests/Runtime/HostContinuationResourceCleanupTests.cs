@@ -30,7 +30,7 @@ public sealed class HostContinuationResourceCleanupTests
             static (_, value) => value.AsString(),
             cancellationToken: cancellation.Token);
 
-        var run = Assert.IsType<HostContinuationRun>(engine.ActiveHostContinuationRun);
+        var run = Assert.Single(engine.HostContinuationRuns);
         Assert.True(run.Root.Data.TryGetForTesting<ExpressionBufferSuspendData>(
             static data => data.Rented && data.Buffer.Length == 3,
             out var bufferData));
@@ -86,7 +86,7 @@ public sealed class HostContinuationResourceCleanupTests
             static (_, value) => value.ToString(),
             cancellationToken: cancellation.Token);
 
-        var run = Assert.IsType<HostContinuationRun>(engine.ActiveHostContinuationRun);
+        var run = Assert.Single(engine.HostContinuationRuns);
         Assert.True(run.Root.Data.TryGetForTesting<AdditionChainSuspendData>(static _ => true, out var additionData));
         var buffer = additionData!.Buffer;
         Assert.Contains(buffer, static value => value is not null);
@@ -141,7 +141,7 @@ public sealed class HostContinuationResourceCleanupTests
             scheduler,
             static (_, value) => value.AsString());
 
-        var run = Assert.IsType<HostContinuationRun>(engine.ActiveHostContinuationRun);
+        var run = Assert.Single(engine.HostContinuationRuns);
         Assert.True(run.Root.Data.TryGetForTesting<AdditionChainSuspendData>(static _ => true, out var additionData));
         var buffer = additionData!.Buffer;
         first.SetResult("1");
@@ -184,7 +184,7 @@ public sealed class HostContinuationResourceCleanupTests
             static (_, value) => value.AsString(),
             cancellationToken: cancellation.Token);
 
-        var run = Assert.IsType<HostContinuationRun>(engine.ActiveHostContinuationRun);
+        var run = Assert.Single(engine.HostContinuationRuns);
         Assert.True(run.Root.Data.TryGetForTesting<SpreadArgumentsSuspendData>(
             static data => data.Target.Count == 1,
             out var spreadData));
@@ -224,7 +224,7 @@ public sealed class HostContinuationResourceCleanupTests
             static (_, value) => value.ToString(),
             cancellationToken: cancellation.Token);
 
-        var run = Assert.IsType<HostContinuationRun>(engine.ActiveHostContinuationRun);
+        var run = Assert.Single(engine.HostContinuationRuns);
         Assert.True(run.Root.Data.TryGetForTesting<ExpressionBufferSuspendData>(
             static data => data.Rented && data.Buffer.Length == 3,
             out var bufferData));
@@ -259,7 +259,7 @@ public sealed class HostContinuationResourceCleanupTests
             scheduler,
             static (_, value) => value.ToString());
 
-        var run = Assert.IsType<HostContinuationRun>(engine.ActiveHostContinuationRun);
+        var run = Assert.Single(engine.HostContinuationRuns);
         JsValue[]? buffer = null;
         List<JsValue>? target = null;
         if (expression[1] == '.')
@@ -303,7 +303,7 @@ public sealed class HostContinuationResourceCleanupTests
             scheduler,
             static (_, value) => value.AsString());
 
-        var run = Assert.IsType<HostContinuationRun>(engine.ActiveHostContinuationRun);
+        var run = Assert.Single(engine.HostContinuationRuns);
         Assert.True(run.Root.Data.TryGetForTesting<ExpressionBufferSuspendData>(
             static data => data.Rented && data.Buffer.Length == 3,
             out var bufferData));
@@ -341,7 +341,7 @@ public sealed class HostContinuationResourceCleanupTests
             static (_, value) => value.AsNumber(),
             cancellationToken: cancellation.Token);
 
-        var run = Assert.IsType<HostContinuationRun>(engine.ActiveHostContinuationRun);
+        var run = Assert.Single(engine.HostContinuationRuns);
         Assert.True(run.Root.Data.TryGetForTesting<AssignmentSuspendData>(
             static data => data.Lref is not null,
             out var assignmentData));
@@ -376,7 +376,7 @@ public sealed class HostContinuationResourceCleanupTests
             static (_, value) => value.AsString(),
             cancellationToken: cancellation.Token);
 
-        var run = Assert.IsType<HostContinuationRun>(engine.ActiveHostContinuationRun);
+        var run = Assert.Single(engine.HostContinuationRuns);
         Assert.True(run.Root.Data.TryGetForTesting<TaggedTemplateSuspendData>(
             static data => data.Args.Length == 3,
             out var templateData));
@@ -411,7 +411,7 @@ public sealed class HostContinuationResourceCleanupTests
             scheduler,
             static (_, value) => value.AsString());
 
-        var run = Assert.IsType<HostContinuationRun>(engine.ActiveHostContinuationRun);
+        var run = Assert.Single(engine.HostContinuationRuns);
         Assert.True(run.Root.Data.TryGetForTesting<AssignmentSuspendData>(
             static data => data.Lref is not null,
             out var assignmentData));
@@ -442,7 +442,7 @@ public sealed class HostContinuationResourceCleanupTests
             scheduler,
             static (_, value) => value.AsString());
 
-        var run = Assert.IsType<HostContinuationRun>(engine.ActiveHostContinuationRun);
+        var run = Assert.Single(engine.HostContinuationRuns);
         Assert.True(run.Root.Data.TryGetForTesting<TaggedTemplateSuspendData>(
             static data => data.Args.Length == 3,
             out var templateData));
@@ -476,7 +476,7 @@ public sealed class HostContinuationResourceCleanupTests
         var task = engine.EvaluateWithHostContinuationsAsync(
             $"try {{ getHolder().target({firstArgument}, host('wait'), 3); }} catch (e) {{ checkpoint(); }}",
             scheduler, static (_, value) => value.AsString());
-        var run = Assert.IsType<HostContinuationRun>(engine.ActiveHostContinuationRun);
+        var run = Assert.Single(engine.HostContinuationRuns);
         Assert.True(run.Root.Data.TryGetForTesting<HostCallSuspendData>(
             static data => data.Stage == HostCallSuspendStage.Arguments && data.ReferenceRecord is not null,
             out var callData));

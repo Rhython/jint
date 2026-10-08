@@ -230,7 +230,7 @@ public sealed class JsObjectShape
     internal Jint.Native.Function.Function MakeFunction(Engine engine, Realm realm, ushort slot)
     {
         var entry = _functions[slot];
-        return new ClrFunction(engine, realm, entry.Name, entry.Implementation, entry.Length);
+        return new ClrFunction(engine, realm, entry.Name, entry.Implementation, entry.Length, hostSupplied: true);
     }
 
     /// <summary>One entry of the shape's process-shared function table: everything a per-realm function needs.</summary>

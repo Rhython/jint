@@ -476,6 +476,7 @@ internal class SourceTextModule : CyclicModule
                 _tlaAsyncInstance = new AsyncFunctionInstance
                 {
                     _state = AsyncFunctionState.Executing,
+                    _module = this,
                     _capability = capability!,
                     _body = _tlaStatementList
                 };
