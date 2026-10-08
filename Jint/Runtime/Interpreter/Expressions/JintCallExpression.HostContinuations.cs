@@ -1,0 +1,307 @@
+using System.Runtime.CompilerServices;
+using Jint.Native;
+using Jint.Native.Function;
+using Jint.Runtime.Continuations;
+using Jint.Runtime.Interop;
+using Environment = Jint.Runtime.Environments.Environment;
+
+namespace Jint.Runtime.Interpreter.Expressions;
+
+internal sealed partial class JintCallExpression
+{
+    private readonly object _hostCallStateKey = new();
+
+    private JsValue EvaluateHostContinuationCall(EvaluationContext context, HostContinuationFrame hostFrame)
+    {
+        var engine = context.Engine;
+        HostCallSuspendData? hostCallData = null;
+        if (hostFrame.IsResuming && hostFrame.Data.TryGet(_hostCallStateKey, out hostCallData)
+            && hostCallData!.Stage is HostCallSuspendStage.Operation or HostCallSuspendStage.Child)
+        {
+            return ResumeHostCall(context, hostFrame, hostCallData);
+        }
+
+        object reference;
+        Reference? referenceRecord;
+        JsValue func;
+        JsValue thisObject;
+        if (hostCallData?.Stage == HostCallSuspendStage.Arguments)
+        {
+            reference = hostCallData.Reference!;
+            referenceRecord = hostCallData.ReferenceRecord;
+            func = hostCallData.Function!;
+            thisObject = hostCallData.ThisObject;
+        }
+        else
+        {
+            JsValue? fastFunc = null;
+            var fastThis = JsValue.Undefined;
+            if (_calleeMember is { IsFastCallEligible: true } member && !engine._resolverWatchesValueBase)
+            {
+                fastFunc = member.GetCalleeForCall(context, out fastThis);
+                if (hostFrame.IsSuspended)
+                {
+                    return fastFunc;
+                }
+                if (!IsCallableFlagged(fastFunc))
+                {
+                    fastFunc = null;
+                }
+            }
+
+            if (fastFunc is not null)
+            {
+                func = fastFunc;
+                thisObject = fastThis;
+                referenceRecord = null;
+                reference = fastFunc;
+            }
+            else
+            {
+                var calleeReference = _calleeExpression.Evaluate(context);
+                referenceRecord = calleeReference as Reference;
+                if (hostFrame.IsSuspended)
+                {
+                    engine._referencePool.Return(referenceRecord);
+                    return calleeReference as JsValue ?? JsValue.Undefined;
+                }
+                if (ReferenceEquals(calleeReference, ShortCircuited))
+                {
+                    return ShortCircuit();
+                }
+
+                func = engine.GetValue(calleeReference, false);
+                if (func.IsNullOrUndefined() && _expression.IsOptional())
+                {
+                    engine._referencePool.Return(referenceRecord);
+                    return ShortCircuit();
+                }
+                if (ReferenceEquals(func, engine.Realm.Intrinsics.Eval))
+                {
+                    engine._referencePool.Return(referenceRecord);
+                    Throw.Error(engine, "Eval is not supported inside an implicit host-continuation call chain.");
+                }
+
+                if (referenceRecord is not null)
+                {
+                    if (referenceRecord.IsPropertyReference)
+                    {
+                        thisObject = referenceRecord.ThisValue;
+                    }
+                    else
+                    {
+                        var baseValue = referenceRecord.Base;
+                        if (engine._resolverWatchesUnresolvable
+                            && (baseValue.IsNullOrUndefined() || referenceRecord.IsUnresolvableReference)
+                            && engine._referenceResolver.TryUnresolvableReference(engine, referenceRecord, out var value))
+                        {
+                            thisObject = value;
+                        }
+                        else
+                        {
+                            thisObject = ((Environment) baseValue).WithBaseObject();
+                        }
+                    }
+                }
+                else
+                {
+                    thisObject = JsValue.Undefined;
+                }
+                reference = calleeReference;
+            }
+        }
+
+        JsValue[] arguments;
+        bool rented;
+        try
+        {
+            arguments = _arguments.ArgumentListEvaluation(context, this, out rented);
+        }
+        catch
+        {
+            // 参数恢复中的异常也可能被当前 frame 的 JS catch 捕获，不能留下旧调用目标。
+            ClearHostArgumentCallData(hostFrame, hostCallData);
+            engine._referencePool.Return(referenceRecord);
+            throw;
+        }
+        if (hostFrame.IsSuspended)
+        {
+            hostCallData ??= hostFrame.Data.GetOrCreate<HostCallSuspendData>(_hostCallStateKey);
+            if (hostCallData.Stage == HostCallSuspendStage.None)
+            {
+                hostCallData.Stage = HostCallSuspendStage.Arguments;
+                hostCallData.Reference = reference;
+                hostCallData.ReferenceRecord = referenceRecord;
+                hostCallData.Function = func;
+                hostCallData.ThisObject = thisObject;
+            }
+            if (rented)
+            {
+                engine._jsValueArrayPool.ReturnArray(arguments);
+            }
+            return func;
+        }
+
+        HostOperation? pendingOperation = null;
+        HostContinuationFrame? pendingChild = null;
+        JsValue result;
+        try
+        {
+            if (!func.IsObject()
+                && (!engine._resolverWatchesCallee || !engine._referenceResolver.TryGetCallable(engine, reference, out func)))
+            {
+                ThrowMemberIsNotFunction(referenceRecord, reference, engine);
+            }
+            if (!IsCallableFlagged(func))
+            {
+                ThrowReferenceNotFunction(referenceRecord, reference, engine);
+            }
+
+            if (IsFunctionFlagged(func))
+            {
+                var functionInstance = Unsafe.As<Function>(func);
+                var callStack = engine.CallStack;
+                var recursionDepth = callStack.Push(functionInstance, _calleeExpression, engine.ExecutionContext);
+                if (recursionDepth > engine._maxRecursionDepth)
+                {
+                    Throw.RecursionDepthOverflowException(callStack);
+                }
+                try
+                {
+                    result = functionInstance is ScriptFunction { CanUseHostContinuation: true } scriptFunction
+                        ? scriptFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
+                        : functionInstance is ScriptFunction otherScriptFunction
+                            ? otherScriptFunction.CallWithStackFrame(thisObject, arguments)
+                            : functionInstance is HostContinuationFunction hostFunction
+                                ? hostFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
+                                : functionInstance is MethodInfoFunction methodInfoFunction
+                                    ? methodInfoFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
+                                    : functionInstance.Call(thisObject, arguments);
+                }
+                finally
+                {
+                    callStack.TryPop(out _);
+                }
+            }
+            else
+            {
+                result = Unsafe.As<ICallable>(func).Call(thisObject, arguments);
+            }
+
+            if (hostFrame.TryTakePendingOperation(out var operation))
+            {
+                pendingOperation = operation;
+            }
+            else if (hostFrame.TryTakePendingChild(out var child))
+            {
+                pendingChild = child;
+            }
+            else if (hostFrame.IsSuspended)
+            {
+                Throw.InvalidOperationException("A host continuation frame suspended without an operation or child logical frame.");
+            }
+        }
+        catch
+        {
+            ClearHostArgumentCallData(hostFrame, hostCallData);
+            throw;
+        }
+        finally
+        {
+            if (rented)
+            {
+                engine._jsValueArrayPool.ReturnArray(arguments);
+            }
+            engine._referencePool.Return(referenceRecord);
+        }
+
+        if (pendingOperation is not null)
+        {
+            hostCallData ??= hostFrame.Data.GetOrCreate<HostCallSuspendData>(_hostCallStateKey);
+            hostCallData.ClearCallTarget();
+            hostCallData.Stage = HostCallSuspendStage.Operation;
+            hostCallData.Operation = pendingOperation;
+            hostFrame.TrackSuspendedOperation(pendingOperation);
+            hostFrame.Suspend(this);
+            return result;
+        }
+        if (pendingChild is not null)
+        {
+            hostCallData ??= hostFrame.Data.GetOrCreate<HostCallSuspendData>(_hostCallStateKey);
+            hostCallData.ClearCallTarget();
+            hostCallData.Stage = HostCallSuspendStage.Child;
+            hostCallData.ChildFrame = pendingChild;
+            hostFrame.TrackSuspendedChild(pendingChild);
+            hostFrame.Suspend(this);
+            return result;
+        }
+
+        ClearHostArgumentCallData(hostFrame, hostCallData);
+        return result;
+    }
+
+    private JsValue ResumeHostCall(EvaluationContext context, HostContinuationFrame hostFrame, HostCallSuspendData data)
+    {
+        var engine = context.Engine;
+        if (data.Stage == HostCallSuspendStage.Operation)
+        {
+            var operation = data.Operation
+                ?? throw new InvalidOperationException("The suspended host call has no operation.");
+            hostFrame.Data.Clear(_hostCallStateKey);
+            hostFrame.ReleaseSuspendedOperation(operation);
+            hostFrame.ConsumeResumePoint(this);
+            return operation.ConsumeAndConvert(engine);
+        }
+        if (data.Stage != HostCallSuspendStage.Child || data.ChildFrame is null)
+        {
+            throw new InvalidOperationException("The suspended host call has an invalid resume state.");
+        }
+
+        var childFrame = data.ChildFrame;
+        var function = childFrame.Function
+            ?? throw new InvalidOperationException("The suspended child frame has no script function.");
+        var callStack = engine.CallStack;
+        var recursionDepth = callStack.Push(function, _calleeExpression, engine.ExecutionContext);
+        if (recursionDepth > engine._maxRecursionDepth)
+        {
+            Throw.RecursionDepthOverflowException(callStack);
+        }
+
+        JsValue result;
+        try
+        {
+            result = function.ResumeHostContinuation(childFrame);
+        }
+        catch
+        {
+            hostFrame.Data.Clear(_hostCallStateKey);
+            hostFrame.ReleaseSuspendedChild(childFrame);
+            hostFrame.ConsumeResumePoint(this);
+            throw;
+        }
+        finally
+        {
+            callStack.TryPop(out _);
+        }
+        if (childFrame.IsSuspended)
+        {
+            hostFrame.Suspend(this);
+            return JsValue.Undefined;
+        }
+
+        hostFrame.Data.Clear(_hostCallStateKey);
+        hostFrame.ReleaseSuspendedChild(childFrame);
+        hostFrame.ConsumeResumePoint(this);
+        return result;
+    }
+
+    private void ClearHostArgumentCallData(HostContinuationFrame hostFrame, HostCallSuspendData? data)
+    {
+        if (data?.Stage == HostCallSuspendStage.Arguments)
+        {
+            data.ClearCallTarget();
+            data.Stage = HostCallSuspendStage.None;
+            hostFrame.Data.Clear(_hostCallStateKey);
+        }
+    }
+}

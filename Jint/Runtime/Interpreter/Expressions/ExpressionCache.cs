@@ -85,15 +85,21 @@ internal sealed class ExpressionCache
         if (HasSpreads)
         {
             var args = ArgumentListEvaluationWithSpreadsResumable(context, key);
-            return args.ToArray();
+            var result = args.ToArray();
+            if (!context.IsSuspended())
+            {
+                args.Clear();
+            }
+            return result;
         }
 
         var suspendable = context.Engine.ExecutionContext.Suspendable;
 
         JsValue[] arguments;
         int startIndex;
+        ExpressionBufferSuspendData? suspendData = null;
         if (suspendable is { IsResuming: true }
-            && suspendable.Data.TryTake(key, out ExpressionBufferSuspendData? suspendData))
+            && suspendable.Data.TryTake(key, out suspendData))
         {
             // Resume: reuse the partially-filled buffer so already-evaluated
             // arguments (which may have observable side effects) are not re-evaluated.
@@ -106,7 +112,24 @@ internal sealed class ExpressionCache
             startIndex = 0;
         }
 
-        var nextIndex = BuildArguments(context, arguments, startIndex);
+        int nextIndex;
+        try
+        {
+            nextIndex = BuildArguments(context, arguments, startIndex);
+        }
+        catch
+        {
+            if (suspendData is not null)
+            {
+                suspendData.Cleanup(context.Engine);
+            }
+            else
+            {
+                Array.Clear(arguments, 0, arguments.Length);
+                context.Engine._jsValueArrayPool.ReturnArray(arguments);
+            }
+            throw;
+        }
 
         if (context.IsSuspended())
         {
@@ -116,6 +139,7 @@ internal sealed class ExpressionCache
                 var data = suspendable.Data.GetOrCreate<ExpressionBufferSuspendData>(key);
                 data.Buffer = arguments;
                 data.NextIndex = nextIndex;
+                data.Rented = true;
             }
 
             return arguments;
@@ -329,8 +353,9 @@ internal sealed class ExpressionCache
         var suspendable = context.Engine.ExecutionContext.Suspendable;
         List<JsValue> target;
         int startIndex;
+        SpreadArgumentsSuspendData? suspendData = null;
         if (suspendable is { IsResuming: true }
-            && suspendable.Data.TryTake(key, out SpreadArgumentsSuspendData? suspendData))
+            && suspendable.Data.TryTake(key, out suspendData))
         {
             target = suspendData.Target;
             startIndex = suspendData.NextExpressionIndex;
@@ -341,7 +366,23 @@ internal sealed class ExpressionCache
             startIndex = 0;
         }
 
-        var nextIndex = BuildArgumentsWithSpreads(context, target, startIndex);
+        int nextIndex;
+        try
+        {
+            nextIndex = BuildArgumentsWithSpreads(context, target, startIndex);
+        }
+        catch
+        {
+            if (suspendData is not null)
+            {
+                suspendData.Cleanup(context.Engine);
+            }
+            else
+            {
+                target.Clear();
+            }
+            throw;
+        }
 
         if (context.IsSuspended())
         {

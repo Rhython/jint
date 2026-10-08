@@ -67,6 +67,8 @@ internal class SourceTextModule : CyclicModule
     // For TLA (Top-Level Await) support
     private JintStatementList? _tlaStatementList;
     private AsyncFunctionInstance? _tlaAsyncInstance;
+    private JintStatementList? _hostContinuationStatementList;
+    private bool _hostContinuationSuspended;
 
     internal SourceTextModule(Engine engine, Realm realm, in Prepared<AstModule> source, string? location, bool isAsync)
         : base(engine, realm, location, isAsync)
@@ -395,11 +397,52 @@ internal class SourceTextModule : CyclicModule
     /// </summary>
     internal override Completion ExecuteModule(PromiseCapability? capability = null)
     {
-        // Module code is always strict; the moduleContext carries strict:true, replacing the
-        // former StrictModeScope(strict: true, force: true).
-        var moduleContext = new ExecutionContext(this, _environment, _environment, privateEnvironment: null, _realm, parserOptions: _parserOptions, strict: true);
+        var hostRun = _engine.ActiveHostContinuationRun;
+        var moduleContext = new ExecutionContext(
+            this,
+            _environment,
+            _environment,
+            privateEnvironment: null,
+            _realm,
+            parserOptions: _parserOptions,
+            strict: true,
+            hostContinuationFrame: hostRun?.Root);
         if (!_hasTLA)
         {
+            if (hostRun is not null)
+            {
+                // 同一个 SCC 的其他模块可能已经完成 body；只有实际挂起的模块取回保存的上下文。
+                if (_hostContinuationSuspended)
+                {
+                    var savedContext = hostRun.Root.TakeSavedContext();
+                    _hostContinuationSuspended = false;
+                    _engine.EnterExecutionContext(in savedContext);
+                }
+                else
+                {
+                    _engine.EnterExecutionContext(in moduleContext);
+                }
+
+                try
+                {
+                    _hostContinuationStatementList ??= new JintStatementList(statement: null, _source.Body);
+                    var context = _engine._evaluationContext;
+                    var hostResult = _hostContinuationStatementList.Execute(context);
+                    if (hostRun.Root.IsSuspended)
+                    {
+                        hostRun.Root.CaptureContext(_engine.ExecutionContext);
+                        _hostContinuationSuspended = true;
+                        return hostResult;
+                    }
+
+                    return _environment.DisposeResources(hostResult);
+                }
+                finally
+                {
+                    _engine.LeaveExecutionContext();
+                }
+            }
+
             var result = Completion.Empty();
             _engine.EnterExecutionContext(in moduleContext);
             try

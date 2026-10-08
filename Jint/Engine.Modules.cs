@@ -591,6 +591,7 @@ public partial class Engine
         /// <inheritdoc cref="Add(string,ModuleBuilder)" path="/remarks"/>
         public void Add(string specifier, string code)
         {
+            _engine.VerifyHostContinuationThreadAccess();
             var moduleBuilder = new ModuleBuilder(_engine, specifier);
             moduleBuilder.AddSource(code);
             Add(specifier, moduleBuilder);
@@ -602,6 +603,7 @@ public partial class Engine
         /// <inheritdoc cref="Add(string,ModuleBuilder)" path="/remarks"/>
         public void Add(string specifier, Action<ModuleBuilder> buildModule)
         {
+            _engine.VerifyHostContinuationThreadAccess();
             var moduleBuilder = new ModuleBuilder(_engine, specifier);
             buildModule(moduleBuilder);
             Add(specifier, moduleBuilder);
@@ -641,6 +643,7 @@ public partial class Engine
         /// </remarks>
         public void Add(string specifier, ModuleBuilder moduleBuilder)
         {
+            _engine.VerifyHostContinuationThreadAccess();
             _builders.Add(specifier, moduleBuilder);
             _buildersVersion++;
         }
@@ -657,6 +660,7 @@ public partial class Engine
         /// </remarks>
         public ObjectInstance Import(string specifier)
         {
+            _engine.VerifyHostContinuationThreadAccess();
             return Import(specifier, referencingModuleLocation: null);
         }
 
@@ -749,6 +753,7 @@ public partial class Engine
         /// <inheritdoc cref="StartImport(string)" />
         public ModuleImportOperation StartImport(string specifier, string? referencingModuleLocation)
         {
+            _engine.VerifyHostContinuationThreadAccess();
             var request = new ModuleRequest(specifier, []);
             var capability = PromiseConstructor.NewPromiseCapability(_engine, _engine.Realm.Intrinsics.Promise);
             var payload = new DynamicImportPayload(_engine, request, capability);
@@ -888,6 +893,48 @@ public partial class Engine
                 case PromiseState.Pending:
                     Throw.TimeoutException($"Timeout of {_engine.Options.Constraints.PromiseTimeout} reached while loading the module graph. An asynchronous module loader did not finish the load in time.");
                     break;
+            }
+        }
+
+        internal Module PrepareHostContinuationImport(string specifier)
+        {
+            var request = new ModuleRequest(specifier, []);
+            var moduleResolution = ModuleLoader.Resolve(referencingModuleLocation: null, request);
+            if (!_modules.TryGetValue(ModuleCacheKey.From(moduleResolution), out var module))
+            {
+                module = Load(referencingModuleLocation: null, request);
+            }
+
+            if (module is not CyclicModule)
+            {
+                Throw.NotSupportedException(
+                    "Implicit host-continuation module imports require a source-text ECMAScript module entry point.");
+            }
+            var cyclicModule = (CyclicModule) module;
+
+            if (cyclicModule.Status is ModuleStatus.New or ModuleStatus.Unlinked)
+            {
+                LinkModule(specifier, cyclicModule);
+            }
+            if (cyclicModule.HasTopLevelAwaitInGraph())
+            {
+                Throw.NotSupportedException(
+                    "Top-level await is not supported by ImportModuleWithHostContinuationsAsync.");
+            }
+
+            return module;
+        }
+
+        internal void EvaluateHostContinuationImport(Module module)
+        {
+            var completion = ((CyclicModule) module).EvaluateWithHostContinuations();
+            if (_engine.ActiveHostContinuationRun!.Root.IsSuspended)
+            {
+                return;
+            }
+            if (completion.Type == CompletionType.Throw)
+            {
+                Throw.JavaScriptException(_engine, completion.Value, completion.Location);
             }
         }
 

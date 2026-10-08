@@ -1,8 +1,10 @@
 using System.Runtime.InteropServices;
+using System.Threading;
 using Jint.Native;
 using Jint.Native.Object;
 using Jint.Native.Promise;
 using Jint.Runtime;
+using Jint.Runtime.Continuations;
 using Jint.Runtime.Descriptors;
 using Jint.Runtime.Descriptors.Specialized;
 using Jint.Runtime.Interop;
@@ -29,6 +31,7 @@ public partial class Engine
         {
             get
             {
+                _engine.VerifyHostContinuationThreadAccess();
                 var lastSyntaxElement = _engine._lastSyntaxElement;
                 if (lastSyntaxElement is null)
                 {
@@ -50,6 +53,7 @@ public partial class Engine
         /// </remarks>
         public void ResetCallStack()
         {
+            _engine.VerifyHostContinuationThreadAccess();
             _engine.ResetCallStack();
         }
 
@@ -58,6 +62,7 @@ public partial class Engine
         /// </summary>
         public void ProcessTasks()
         {
+            _engine.VerifyHostContinuationThreadAccess();
             _engine.RunAvailableContinuations();
         }
 
@@ -99,6 +104,7 @@ public partial class Engine
         /// <returns>a Promise instance and functions to either resolve or reject it</returns>
         public ManualPromise RegisterPromise()
         {
+            _engine.VerifyHostContinuationThreadAccess();
             return _engine.RegisterPromise();
         }
 
@@ -121,6 +127,7 @@ public partial class Engine
         /// <returns>The proxy object, ready to be passed into script.</returns>
         public ObjectInstance CreateProxy(ObjectInstance target, ProxyHandler handler)
         {
+            _engine.VerifyHostContinuationThreadAccess();
             if (target is null)
             {
                 Throw.ArgumentNullException(nameof(target));
@@ -144,6 +151,7 @@ public partial class Engine
         /// <returns>The proxy paired with its revoke operation.</returns>
         public RevocableProxy CreateRevocableProxy(ObjectInstance target, ProxyHandler handler)
         {
+            _engine.VerifyHostContinuationThreadAccess();
             if (target is null)
             {
                 Throw.ArgumentNullException(nameof(target));
@@ -192,6 +200,7 @@ public partial class Engine
         /// <exception cref="ArgumentException"><paramref name="value"/> belongs to a different engine.</exception>
         public ObjectRepresentation GetObjectRepresentation(ObjectInstance value)
         {
+            _engine.VerifyHostContinuationThreadAccess();
             if (value is null)
             {
                 Throw.ArgumentNullException(nameof(value));
@@ -320,6 +329,7 @@ public partial class Engine
         /// <exception cref="ArgumentException"><paramref name="value"/> belongs to a different engine.</exception>
         public PropertyAccessSemantics GetPropertyAccessSemantics(ObjectInstance value)
         {
+            _engine.VerifyHostContinuationThreadAccess();
             if (value is null)
             {
                 Throw.ArgumentNullException(nameof(value));
@@ -378,7 +388,10 @@ public partial class Engine
         /// </para>
         /// </remarks>
         public InteropConversionDiagnostics GetInteropConversionDiagnostics()
-            => new(_engine._arrayLiveViewConversions, _engine._arrayCopyConversions);
+        {
+            _engine.VerifyHostContinuationThreadAccess();
+            return new(_engine._arrayLiveViewConversions, _engine._arrayCopyConversions);
+        }
 
         /// <summary>
         /// Installs a global on <em>this</em> engine whose value is produced the first time script reads it,
@@ -457,6 +470,7 @@ public partial class Engine
             Func<Engine, JsValue> valueFactory,
             PropertyFlag flags = PropertyFlag.ConfigurableEnumerableWritable)
         {
+            _engine.VerifyHostContinuationThreadAccess();
             if (name is null)
             {
                 Throw.ArgumentNullException(nameof(name));
@@ -523,6 +537,7 @@ public partial class Engine
             Func<Engine, TState, JsValue> valueFactory,
             PropertyFlag flags = PropertyFlag.ConfigurableEnumerableWritable)
         {
+            _engine.VerifyHostContinuationThreadAccess();
             if (name is null)
             {
                 Throw.ArgumentNullException(nameof(name));
@@ -620,8 +635,69 @@ public partial class Engine
         /// </example>
         public object? HostDefined
         {
-            get => _engine._mainRealm.HostDefined;
-            set => _engine._mainRealm.HostDefined = value;
+            get
+            {
+                _engine.VerifyHostContinuationThreadAccess();
+                return _engine._mainRealm.HostDefined;
+            }
+            set
+            {
+                _engine.VerifyHostContinuationThreadAccess();
+                _engine._mainRealm.HostDefined = value;
+            }
+        }
+
+        /// <summary>
+        /// Creates a host function that may suspend an unchanged, synchronous-looking script while
+        /// a CLR operation completes without blocking a thread.
+        /// </summary>
+        public HostContinuationFunction CreateHostContinuationFunction(
+            string name,
+            HostContinuationHandler handler,
+            int length = 0,
+            HostContinuationResultConverter? resultConverter = null)
+        {
+            _engine.VerifyHostContinuationThreadAccess();
+            return new HostContinuationFunction(_engine, name, handler, length, resultConverter);
+        }
+
+        /// <summary>
+        /// Creates a strongly typed, NativeAOT-friendly host-continuation function. The request
+        /// snapshot is produced on the owner thread; only the CLR request/result cross the async
+        /// boundary, and the JavaScript result is reconstructed on the owner thread.
+        /// </summary>
+        public HostContinuationFunction CreateHostContinuationFunction<TRequest, TResult>(
+            string name,
+            Func<JsValue, JsValue[], TRequest> requestSnapshot,
+            Func<TRequest, CancellationToken, ValueTask<TResult>> operation,
+            Func<Engine, TResult, JsValue> resultConverter,
+            int length = 0)
+        {
+            if (requestSnapshot is null)
+            {
+                Throw.ArgumentNullException(nameof(requestSnapshot));
+            }
+            if (operation is null)
+            {
+                Throw.ArgumentNullException(nameof(operation));
+            }
+            if (resultConverter is null)
+            {
+                Throw.ArgumentNullException(nameof(resultConverter));
+            }
+
+            return CreateHostContinuationFunction(
+                name,
+                (thisObject, arguments, cancellationToken) =>
+                {
+                    var request = requestSnapshot(thisObject, arguments);
+                    return BoxResultAsync(operation(request, cancellationToken));
+                },
+                length,
+                (engine, result) => resultConverter(engine, (TResult) result!));
+
+            static async ValueTask<object?> BoxResultAsync(ValueTask<TResult> pending)
+                => await pending.ConfigureAwait(false);
         }
 
         /// <summary>

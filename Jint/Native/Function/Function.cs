@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Jint.Native.Object;
 using Jint.Runtime;
+using Jint.Runtime.Continuations;
 using Jint.Runtime.Descriptors;
 using Jint.Runtime.Environments;
 using Jint.Runtime.Interpreter;
@@ -598,7 +599,11 @@ public abstract partial class Function : ObjectInstance, ICallable
     /// execution context stack, which a call from the body replaces when it makes the stack grow.
     /// </returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal FunctionEnvironment PrepareForOrdinaryCall(JsValue newTarget, JintFunctionDefinition.State state, bool strict)
+    internal FunctionEnvironment PrepareForOrdinaryCall(
+        JsValue newTarget,
+        JintFunctionDefinition.State state,
+        bool strict,
+        HostContinuationFrame? hostContinuationFrame = null)
     {
         var localEnv = JintEnvironment.NewFunctionEnvironment(_engine, this, newTarget, state);
         var calleeRealm = _realm;
@@ -611,7 +616,8 @@ public abstract partial class Function : ObjectInstance, ICallable
             calleeRealm,
             generator: null,
             function: this,
-            strict: strict);
+            strict: strict,
+            hostContinuationFrame: hostContinuationFrame);
 
         // If callerContext is not already suspended, suspend callerContext.
         // Push calleeContext onto the execution context stack; calleeContext is now the running execution context.

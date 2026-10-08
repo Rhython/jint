@@ -18,6 +18,15 @@ internal abstract class SuspendData
     /// Null for constructs that don't use iterators (e.g., regular for loops).
     /// </summary>
     public IteratorInstance? Iterator { get; set; }
+
+    /// <summary>
+    /// Releases resources retained by an abandoned logical invocation.
+    /// Normal completion transfers ownership before removing the suspend data.
+    /// </summary>
+    internal virtual void Cleanup(Engine engine)
+    {
+        Iterator = null;
+    }
 }
 
 /// <summary>
@@ -312,6 +321,15 @@ internal sealed class AssignmentSuspendData : SuspendData
     /// Unused by the simple assignment form, which reads no value from its target.
     /// </summary>
     public JsValue OriginalLeftValue { get; set; } = JsValue.Undefined;
+
+    internal override void Cleanup(Engine engine)
+    {
+        var lref = Lref;
+        Lref = null!;
+        OriginalLeftValue = JsValue.Undefined;
+        engine._referencePool.Return(lref);
+        base.Cleanup(engine);
+    }
 }
 
 /// <summary>
@@ -325,6 +343,27 @@ internal sealed class ExpressionBufferSuspendData : SuspendData
     public JsValue[] Buffer { get; set; } = [];
 
     public int NextIndex { get; set; }
+
+    public bool Rented { get; set; }
+
+    internal override void Cleanup(Engine engine)
+    {
+        var buffer = Buffer;
+        Buffer = [];
+        NextIndex = 0;
+
+        if (buffer.Length != 0)
+        {
+            Array.Clear(buffer, 0, buffer.Length);
+            if (Rented)
+            {
+                engine._jsValueArrayPool.ReturnArray(buffer);
+            }
+        }
+
+        Rented = false;
+        base.Cleanup(engine);
+    }
 }
 
 /// <summary>
@@ -357,6 +396,24 @@ internal sealed class AdditionChainSuspendData : SuspendData
     /// <see cref="Buffer"/> as the already-coerced text of each operand).
     /// </summary>
     public JsValue? Accumulator { get; set; }
+
+    internal override void Cleanup(Engine engine)
+    {
+        var buffer = Buffer;
+        Buffer = [];
+        NextEvaluate = 0;
+        NextPrimitive = 0;
+        NextFold = 0;
+        Accumulator = null;
+
+        if (buffer.Length != 0)
+        {
+            // 大于池化长度的数组也必须清空，不能让遗留状态继续持有操作数。
+            Array.Clear(buffer, 0, buffer.Length);
+            engine._jsValueArrayPool.ReturnArray(buffer);
+        }
+        base.Cleanup(engine);
+    }
 }
 
 /// <summary>
@@ -370,6 +427,13 @@ internal sealed class SpreadArgumentsSuspendData : SuspendData
     public List<JsValue> Target { get; set; } = new();
 
     public int NextExpressionIndex { get; set; }
+
+    internal override void Cleanup(Engine engine)
+    {
+        Target.Clear();
+        NextExpressionIndex = 0;
+        base.Cleanup(engine);
+    }
 }
 
 /// <summary>
@@ -448,6 +512,23 @@ internal sealed class TaggedTemplateSuspendData : SuspendData
     public JsValue[] Args { get; set; } = [];
 
     public int NextExpressionIndex { get; set; }
+
+    internal override void Cleanup(Engine engine)
+    {
+        var args = Args;
+        Args = [];
+        Tagger = null!;
+        ThisObject = JsValue.Undefined;
+        NextExpressionIndex = 0;
+
+        if (args.Length != 0)
+        {
+            Array.Clear(args, 0, args.Length);
+            engine._jsValueArrayPool.ReturnArray(args);
+        }
+
+        base.Cleanup(engine);
+    }
 }
 
 /// <summary>
@@ -774,6 +855,32 @@ internal sealed class SuspendDataDictionary
     }
 
     /// <summary>
+    /// Clears every saved resume position and all construct-specific suspend data owned by one
+    /// logical invocation. Used when an implicit host-continuation frame completes or is abandoned.
+    /// </summary>
+    public void ClearAll(Engine engine)
+    {
+        _positionKey = null;
+        _position = 0;
+        _morePositions?.Clear();
+
+        var data = _data;
+        _dataKey = null;
+        _data = null;
+        data?.Cleanup(engine);
+
+        if (_moreData is not null)
+        {
+            foreach (var more in _moreData.Values)
+            {
+                more.Cleanup(engine);
+            }
+
+            _moreData.Clear();
+        }
+    }
+
+    /// <summary>
     /// Gets or creates suspend data of the specified type (for constructs without iterators).
     /// </summary>
     /// <remarks>
@@ -851,6 +958,30 @@ internal sealed class SuspendDataDictionary
 
         Clear(key);
         return true;
+    }
+
+    internal bool TryGetForTesting<T>(Predicate<T> predicate, out T? data) where T : SuspendData
+    {
+        if (_data is T single && predicate(single))
+        {
+            data = single;
+            return true;
+        }
+
+        if (_moreData is not null)
+        {
+            foreach (var baseData in _moreData.Values)
+            {
+                if (baseData is T candidate && predicate(candidate))
+                {
+                    data = candidate;
+                    return true;
+                }
+            }
+        }
+
+        data = null;
+        return false;
     }
 
     /// <summary>

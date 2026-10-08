@@ -7,6 +7,7 @@ using Jint.Native.AsyncGenerator;
 using Jint.Native.Disposable;
 using Jint.Native.Generator;
 using Jint.Native.Promise;
+using Jint.Runtime.Continuations;
 using Jint.Runtime.Environments;
 using Jint.Runtime.Interpreter.Expressions;
 using Jint.Runtime.Interpreter.Statements;
@@ -178,6 +179,66 @@ internal sealed class JintFunctionDefinition
 
         // https://tc39.es/ecma262/#sec-runtime-semantics-evaluatefunctionbody
         context.Engine.FunctionDeclarationInstantiationFast(state, in argumentsList);
+        return (_bodyStatementList ?? BuildBodyStatementList(context)).Execute(context);
+    }
+
+    /// <summary>
+    /// Evaluates an ordinary function body as a resumable logical frame for the implicit
+    /// host-continuation runtime. FunctionDeclarationInstantiation is performed exactly once;
+    /// the body itself is re-entered using the frame's per-invocation suspend data.
+    /// </summary>
+    internal Completion EvaluateHostContinuationBody(
+        EvaluationContext context,
+        Function functionObject,
+        JsCallArguments argumentsList,
+        State state,
+        HostContinuationFrame frame)
+    {
+        if (Function.Async || Function.Generator)
+        {
+            Throw.InvalidOperationException(
+                "Async functions and generators cannot use the implicit host-continuation body path.");
+        }
+
+        if (!frame.BindingsInitialized)
+        {
+            var previousReason = frame.EffectRejectionReason;
+            frame.EffectRejectionReason ??= "initializing function parameters";
+            JsArguments? argumentsInstance;
+            try
+            {
+                argumentsInstance = context.Engine.FunctionDeclarationInstantiation(
+                    context,
+                    functionObject,
+                    argumentsList,
+                    state);
+            }
+            finally
+            {
+                frame.EffectRejectionReason = previousReason;
+            }
+
+            // Parameter initializers are evaluated inside FDI, which is not currently decomposed into
+            // resumable phases. Reject rather than silently continue with a partially initialized frame.
+            if (frame.IsSuspended)
+            {
+                Throw.Error(
+                    context.Engine,
+                    "Implicit host continuation cannot suspend while initializing function parameters.");
+            }
+
+            frame.ArgumentsInstance = argumentsInstance;
+            frame.BindingsInitialized = true;
+        }
+
+        if (Function.Body is not FunctionBody)
+        {
+            var bodyExpression = _bodyExpression ?? BuildBodyExpression(context);
+            context.RunBeforeExecuteStatementChecks(Function.Body);
+            var value = bodyExpression.GetValue(context);
+            return new Completion(frame.IsSuspended ? CompletionType.Normal : CompletionType.Return, value, Function.Body);
+        }
+
         return (_bodyStatementList ?? BuildBodyStatementList(context)).Execute(context);
     }
 

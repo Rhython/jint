@@ -1,5 +1,6 @@
 using Jint.Native;
 using Jint.Native.Function;
+using Jint.Runtime.Continuations;
 
 namespace Jint.Runtime.Interpreter.Expressions;
 
@@ -8,6 +9,7 @@ internal sealed class JintNewExpression : JintExpression
     private readonly ExpressionCache _arguments = new();
     private readonly JintExpression _calleeExpression;
     private readonly bool _zeroArgs;
+    private readonly object _hostNewStateKey = new();
 
     // Monomorphic call-site cache: the constructor object seen by the last evaluation.
     // Identity pins the realm and the immutable per-instance IsConstructor /
@@ -42,8 +44,19 @@ internal sealed class JintNewExpression : JintExpression
     {
         var engine = context.Engine;
 
-        // todo: optimize by defining a common abstract class or interface
-        var jsValue = _calleeExpression.GetValue(context);
+        var hostFrame = engine.ExecutionContext.Suspendable as HostContinuationFrame;
+
+        JsValue jsValue;
+        if (hostFrame is { IsResuming: true }
+            && hostFrame.Data.TryTake(_hostNewStateKey, out HostNewSuspendData? hostData))
+        {
+            jsValue = hostData.Constructor;
+        }
+        else
+        {
+            // todo: optimize by defining a common abstract class or interface
+            jsValue = _calleeExpression.GetValue(context);
+        }
 
         var isCachedConstructor = ReferenceEquals(jsValue, _cachedConstructor);
         if (isCachedConstructor
@@ -70,9 +83,15 @@ internal sealed class JintNewExpression : JintExpression
 
         if (context.IsSuspended())
         {
-            // Argument list suspended mid-evaluation. ExpressionCache keeps the buffer
-            // alive in suspend data and returns rented=false. An argument list that can
-            // suspend is built as JintSuspendableNewExpression, so this is only a backstop.
+            // Argument list suspended mid-evaluation. ExpressionCache keeps the buffer alive.
+            // An argument list with an await or a yield is built as JintSuspendableNewExpression, so what
+            // suspends here is a host call.
+            // Preserve the already-resolved constructor as well, so a getter/proxy callee is not
+            // observed a second time when the owner thread resumes.
+            if (hostFrame is not null)
+            {
+                hostFrame.Data.GetOrCreate<HostNewSuspendData>(_hostNewStateKey).Constructor = jsValue;
+            }
             return jsValue;
         }
 

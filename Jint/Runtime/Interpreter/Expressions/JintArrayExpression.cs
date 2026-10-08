@@ -52,6 +52,7 @@ internal sealed class JintArrayExpression : JintExpression
                     var data = suspendable.Data.GetOrCreate<ExpressionBufferSuspendData>(this);
                     data.Buffer = values;
                     data.NextIndex = nextIndex;
+                    data.Rented = false;
                 }
                 return JsValue.Undefined;
             }
