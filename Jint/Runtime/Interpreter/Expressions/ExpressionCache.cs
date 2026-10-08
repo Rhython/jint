@@ -72,15 +72,21 @@ internal sealed class ExpressionCache
         if (HasSpreads)
         {
             var args = ArgumentListEvaluationWithSpreadsResumable(context, key);
-            return args.ToArray();
+            var result = args.ToArray();
+            if (!context.IsSuspended())
+            {
+                args.Clear();
+            }
+            return result;
         }
 
         var suspendable = context.Engine.ExecutionContext.Suspendable;
 
         JsValue[] arguments;
         int startIndex;
+        ExpressionBufferSuspendData? suspendData = null;
         if (suspendable is { IsResuming: true }
-            && suspendable.Data.TryGet(key, out ExpressionBufferSuspendData? suspendData))
+            && suspendable.Data.TryGet(key, out suspendData))
         {
             // Resume: reuse the partially-filled buffer so already-evaluated
             // arguments (which may have observable side effects) are not re-evaluated.
@@ -93,7 +99,25 @@ internal sealed class ExpressionCache
             startIndex = 0;
         }
 
-        var nextIndex = BuildArguments(context, arguments, startIndex);
+        int nextIndex;
+        try
+        {
+            nextIndex = BuildArguments(context, arguments, startIndex);
+        }
+        catch
+        {
+            suspendable?.Data.Clear(key);
+            if (suspendData is not null)
+            {
+                suspendData.Cleanup(context.Engine);
+            }
+            else
+            {
+                Array.Clear(arguments, 0, arguments.Length);
+                context.Engine._jsValueArrayPool.ReturnArray(arguments);
+            }
+            throw;
+        }
 
         if (context.IsSuspended())
         {
@@ -103,12 +127,19 @@ internal sealed class ExpressionCache
                 var data = suspendable.Data.GetOrCreate<ExpressionBufferSuspendData>(key);
                 data.Buffer = arguments;
                 data.NextIndex = nextIndex;
+                data.Rented = true;
             }
 
             return arguments;
         }
 
         // Completed normally — caller now owns the array and should return it to the pool.
+        if (suspendData is not null)
+        {
+            suspendData.Buffer = [];
+            suspendData.NextIndex = 0;
+            suspendData.Rented = false;
+        }
         suspendable?.Data.Clear(key);
         rented = true;
         return arguments;
@@ -285,8 +316,9 @@ internal sealed class ExpressionCache
         var suspendable = context.Engine.ExecutionContext.Suspendable;
         List<JsValue> target;
         int startIndex;
+        SpreadArgumentsSuspendData? suspendData = null;
         if (suspendable is { IsResuming: true }
-            && suspendable.Data.TryGet(key, out SpreadArgumentsSuspendData? suspendData))
+            && suspendable.Data.TryGet(key, out suspendData))
         {
             target = suspendData!.Target;
             startIndex = suspendData.NextExpressionIndex;
@@ -297,7 +329,24 @@ internal sealed class ExpressionCache
             startIndex = 0;
         }
 
-        var nextIndex = BuildArgumentsWithSpreads(context, target, startIndex);
+        int nextIndex;
+        try
+        {
+            nextIndex = BuildArgumentsWithSpreads(context, target, startIndex);
+        }
+        catch
+        {
+            suspendable?.Data.Clear(key);
+            if (suspendData is not null)
+            {
+                suspendData.Cleanup(context.Engine);
+            }
+            else
+            {
+                target.Clear();
+            }
+            throw;
+        }
 
         if (context.IsSuspended())
         {
@@ -310,6 +359,10 @@ internal sealed class ExpressionCache
         }
         else
         {
+            if (suspendData is not null)
+            {
+                suspendData.NextExpressionIndex = 0;
+            }
             suspendable?.Data.Clear(key);
         }
 

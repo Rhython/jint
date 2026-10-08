@@ -1945,8 +1945,9 @@ internal abstract class JintBinaryExpression : JintExpression
             int nextPrimitive;
             int nextFold;
             JsValue? accumulator;
+            AdditionChainSuspendData? suspendData = null;
             if (suspendable.IsResuming
-                && suspendDataDictionary.TryGet(this, out AdditionChainSuspendData? suspendData))
+                && suspendDataDictionary.TryGet(this, out suspendData))
             {
                 buffer = suspendData!.Buffer;
                 nextEvaluate = suspendData.NextEvaluate;
@@ -2047,18 +2048,25 @@ internal abstract class JintBinaryExpression : JintExpression
                     // Kept alive in suspend data when suspended; released on both normal completion
                     // and an exception thrown out of an operand.
                     suspendDataDictionary.Clear(this);
-                    engine._jsValueArrayPool.ReturnArray(buffer);
+                    if (suspendData is not null)
+                    {
+                        suspendData.Cleanup(engine);
+                    }
+                    else
+                    {
+                        engine._jsValueArrayPool.ReturnArray(buffer);
+                    }
                 }
             }
 
             void Suspend(JsValue[] pending, int evaluateCursor, int primitiveCursor, int foldCursor, JsValue? pendingAccumulator)
             {
-                var data = suspendDataDictionary.GetOrCreate<AdditionChainSuspendData>(this);
-                data.Buffer = pending;
-                data.NextEvaluate = evaluateCursor;
-                data.NextPrimitive = primitiveCursor;
-                data.NextFold = foldCursor;
-                data.Accumulator = pendingAccumulator;
+                suspendData ??= suspendDataDictionary.GetOrCreate<AdditionChainSuspendData>(this);
+                suspendData.Buffer = pending;
+                suspendData.NextEvaluate = evaluateCursor;
+                suspendData.NextPrimitive = primitiveCursor;
+                suspendData.NextFold = foldCursor;
+                suspendData.Accumulator = pendingAccumulator;
             }
         }
 

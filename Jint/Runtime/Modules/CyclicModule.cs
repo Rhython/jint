@@ -1,5 +1,6 @@
 ﻿#nullable disable
 
+using System.Runtime.ExceptionServices;
 using Jint.Native;
 using Jint.Native.Promise;
 using Jint.Runtime.Descriptors;
@@ -20,6 +21,8 @@ internal sealed record ResolvedBinding(Module Module, string BindingName)
 public abstract class CyclicModule : Module
 {
     private Completion? _evalError;
+    private ExceptionDispatchInfo _hostContinuationEvalException;
+    private bool _hostContinuationBodyCompleted;
     private int _dfsAncestorIndex;
     internal HashSet<ModuleRequest> _requestedModules;
     private CyclicModule _cycleRoot;
@@ -41,6 +44,80 @@ public abstract class CyclicModule : Module
     internal ModuleStatus Status { get; private set; }
 
     internal ref readonly SourceLocation AbnormalCompletionLocation => ref _abnormalCompletionLocation;
+
+    internal bool HasTopLevelAwaitInGraph(HashSet<CyclicModule> seen = null)
+    {
+        seen ??= [];
+        if (!seen.Add(this))
+        {
+            return false;
+        }
+        if (_hasTLA)
+        {
+            return true;
+        }
+
+        foreach (var request in _requestedModules)
+        {
+            if (_engine._host.GetImportedModule(this, request) is CyclicModule required
+                && required.HasTopLevelAwaitInGraph(seen))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal Completion EvaluateWithHostContinuations()
+    {
+        if (Status == ModuleStatus.Evaluated)
+        {
+            _hostContinuationEvalException?.Throw();
+            return _evalError ?? Completion.Empty();
+        }
+        if (Status != ModuleStatus.Linked)
+        {
+            Throw.InvalidOperationException($"Error while evaluating module: Module is in an invalid state: {Status}");
+        }
+
+        var stack = new Stack<CyclicModule>();
+        ref var asyncEvalOrder = ref _engine.ModuleAsyncEvaluationCount;
+        Completion result;
+        try
+        {
+            result = InnerModuleEvaluation(stack, 0, ref asyncEvalOrder);
+        }
+        catch (Exception exception)
+        {
+            var capturedException = ExceptionDispatchInfo.Capture(exception);
+            RecordHostContinuationEvaluationFailure(stack, capturedException);
+            throw;
+        }
+
+        if (_engine.ActiveHostContinuationRun!.Root.IsSuspended)
+        {
+            foreach (var module in stack)
+            {
+                if (module.Status == ModuleStatus.Evaluating)
+                {
+                    module.Status = ModuleStatus.Linked;
+                    module._dfsAncestorIndex = -1;
+                }
+            }
+            return result;
+        }
+
+        if (result.Type != CompletionType.Normal)
+        {
+            foreach (var module in stack)
+            {
+                module.Status = ModuleStatus.Evaluated;
+                module._evalError = result;
+            }
+        }
+
+        return result;
+    }
 
     /// <summary>
     /// https://tc39.es/ecma262/#sec-LoadRequestedModules
@@ -210,6 +287,7 @@ public abstract class CyclicModule : Module
     /// </summary>
     public override JsValue Evaluate()
     {
+        _hostContinuationEvalException?.Throw();
         var module = this;
 
         // https://tc39.es/ecma262/#sec-moduleevaluation
@@ -226,6 +304,8 @@ public abstract class CyclicModule : Module
         {
             module = module._cycleRoot;
         }
+
+        module._hostContinuationEvalException?.Throw();
 
         // Step 5: If module.[[TopLevelCapability]] is not empty, return module.[[TopLevelCapability]].[[Promise]].
         // This handles re-entrant calls (e.g., a module importing itself during evaluation).
@@ -412,6 +492,13 @@ public abstract class CyclicModule : Module
     /// </summary>
     protected internal override Completion InnerModuleEvaluation(Stack<CyclicModule> stack, int index, ref int asyncEvalOrder)
     {
+        if (_hostContinuationEvalException is { } exception)
+        {
+            // 原始 CLR/约束失败不降级为 JS rejection，也必须成为本次导入的所有祖先的失败。
+            RecordHostContinuationEvaluationFailure(stack, exception);
+            exception.Throw();
+        }
+
         // The linking half's probe, in the shape this half needs. A throw completion rather than a throw:
         // returning one lets Evaluate step 9.a mark every module still on the Tarjan stack evaluated with
         // this error, which is the state the spec leaves an aborted evaluation in. Throwing instead leaves
@@ -483,6 +570,10 @@ public abstract class CyclicModule : Module
             var requiredModule = evaluationList[ei];
 
             var result = requiredModule.InnerModuleEvaluation(stack, index, ref asyncEvalOrder);
+            if (_engine.ActiveHostContinuationRun?.Root.IsSuspended == true)
+            {
+                return result;
+            }
             if (result.Type != CompletionType.Normal)
             {
                 return result;
@@ -550,7 +641,7 @@ public abstract class CyclicModule : Module
             // Otherwise the module has pending async dependencies and must not execute yet:
             // AsyncModuleExecutionFulfilled runs it once they all complete.
         }
-        else
+        else if (!_hostContinuationBodyCompleted)
         {
             // Step 13.a: Perform ? module.ExecuteModule().
             // The "?" is load-bearing. On an abrupt execution InnerModuleEvaluation returns at once,
@@ -559,10 +650,17 @@ public abstract class CyclicModule : Module
             // loop below instead stranded them as evaluated with an empty [[EvaluationError]], and a
             // later import then resolved against bindings the failed evaluation never initialized.
             var completion = ExecuteModule();
+            if (_engine.ActiveHostContinuationRun?.Root.IsSuspended == true)
+            {
+                return completion;
+            }
             if (completion.Type != CompletionType.Normal)
             {
                 return completion;
             }
+
+            // SCC 成员的 body 已执行，仍可能留在 Tarjan 栈上等待循环根完成；恢复遍历不能重放它。
+            _hostContinuationBodyCompleted = _engine.ActiveHostContinuationRun is not null;
         }
 
         if (StackReferenceCount(stack) != 1)
@@ -592,6 +690,7 @@ public abstract class CyclicModule : Module
 
                 done = ReferenceEquals(requiredModule, this);
                 requiredModule._cycleRoot = this;
+                requiredModule._hostContinuationBodyCompleted = false;
             }
         }
 
@@ -603,6 +702,16 @@ public abstract class CyclicModule : Module
         // moduleIndex == [[DFSAncestorIndex]], and popped itself out of its strongly connected
         // component as its own [[CycleRoot]] before the real root had executed.
         return new Completion(CompletionType.Normal, index, default);
+    }
+
+    private static void RecordHostContinuationEvaluationFailure(Stack<CyclicModule> stack, ExceptionDispatchInfo exception)
+    {
+        foreach (var module in stack)
+        {
+            module.Status = ModuleStatus.Evaluated;
+            module._hostContinuationEvalException = exception;
+            module._hostContinuationBodyCompleted = false;
+        }
     }
 
     private int StackReferenceCount(Stack<CyclicModule> stack)

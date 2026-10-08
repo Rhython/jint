@@ -100,7 +100,11 @@ public partial class Engine
         /// <exception cref="NotSupportedException">The realm's global object overrides one of the property
         /// storage virtuals (<c>GetOwnProperty</c>, <c>Set</c>, …), so it resolves own properties from state
         /// outside the engine's tables and cannot be captured or restored.</exception>
-        public GlobalSnapshot CaptureGlobalSnapshot() => GlobalSnapshot.Capture(_engine);
+        public GlobalSnapshot CaptureGlobalSnapshot()
+        {
+            _engine.VerifyHostContinuationThreadAccess();
+            return GlobalSnapshot.Capture(_engine);
+        }
 
         /// <summary>
         /// Restores the global bindings captured by <see cref="CaptureGlobalSnapshot"/>: global own
@@ -158,6 +162,7 @@ public partial class Engine
         /// engine's realm no longer has the global object the snapshot was taken from.</exception>
         public void RestoreGlobalSnapshot(GlobalSnapshot snapshot)
         {
+            _engine.VerifyHostContinuationThreadAccess();
             if (snapshot is null)
             {
                 Throw.ArgumentNullException(nameof(snapshot));
@@ -264,6 +269,7 @@ public partial class Engine
         /// is <see langword="null"/>.</exception>
         public void WithRestoredGlobals(GlobalSnapshot snapshot, Action action)
         {
+            _engine.VerifyHostContinuationThreadAccess();
             if (snapshot is null)
             {
                 Throw.ArgumentNullException(nameof(snapshot));

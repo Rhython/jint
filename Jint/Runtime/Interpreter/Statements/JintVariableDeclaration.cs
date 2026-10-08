@@ -1,5 +1,6 @@
 using Jint.Native;
 using Jint.Native.Function;
+using Jint.Runtime.Continuations;
 using Jint.Runtime.Environments;
 using Jint.Runtime.Interpreter.Expressions;
 
@@ -147,7 +148,10 @@ internal sealed class JintVariableDeclaration : JintStatement<VariableDeclaratio
         ISuspendable? suspendable = null;
         var resumed = false;
         var i = 0;
-        if (_tracksDeclaratorIndex)
+
+        // 宿主 continuation 帧里任何调用都可能挂起，静态判断不适用，两个以上 declarator 就要记录位置。
+        if (_tracksDeclaratorIndex
+            || (declarations.Length > 1 && engine.ExecutionContext.Suspendable is HostContinuationFrame))
         {
             suspendable = engine.ExecutionContext.Suspendable;
             if (suspendable is { IsResuming: true }

@@ -33,9 +33,10 @@ internal sealed class JintTaggedTemplateExpression : JintExpression
         JsValue thisObject;
         JsValue[] args;
         int startIndex;
+        TaggedTemplateSuspendData? suspendData = null;
 
         if (suspendable is { IsResuming: true }
-            && suspendable.Data.TryGet(this, out TaggedTemplateSuspendData? suspendData))
+            && suspendable.Data.TryGet(this, out suspendData))
         {
             tagger = suspendData!.Tagger;
             thisObject = suspendData.ThisObject;
@@ -106,6 +107,13 @@ internal sealed class JintTaggedTemplateExpression : JintExpression
             }
         }
 
+        if (suspendData is not null)
+        {
+            suspendData.Args = [];
+            suspendData.Tagger = null!;
+            suspendData.ThisObject = JsValue.Undefined;
+            suspendData.NextExpressionIndex = 0;
+        }
         suspendable?.Data.Clear(this);
 
         if (ScriptFunction.CanPrepareTailCall(context, _isTailPosition)

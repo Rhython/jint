@@ -2,6 +2,7 @@ using Jint.Native;
 using Jint.Native.Array;
 using Jint.Native.Function;
 using Jint.Native.Iterator;
+using Jint.Runtime.Continuations;
 using Environment = Jint.Runtime.Environments.Environment;
 
 namespace Jint.Runtime.Interpreter.Expressions;
@@ -20,6 +21,10 @@ internal sealed class DestructuringPatternAssignmentExpression : JintExpression
     protected override object EvaluateInternal(EvaluationContext context)
     {
         var rightValue = _right.GetValue(context);
+        if (context.Engine.ExecutionContext.Suspendable is HostContinuationFrame { IsSuspended: true })
+        {
+            return rightValue;
+        }
         ProcessPatterns(context, _pattern, rightValue, null);
         return rightValue;
     }
@@ -30,6 +35,32 @@ internal sealed class DestructuringPatternAssignmentExpression : JintExpression
         JsValue argument,
         Environment? environment,
         bool checkPatternPropertyReference = true)
+    {
+        var frame = context.Engine.ExecutionContext.Suspendable as HostContinuationFrame;
+        if (frame is null)
+        {
+            return ProcessPatternsCore(context, pattern, argument, environment, checkPatternPropertyReference);
+        }
+
+        // RHS 已求值后才进入保护范围，未状态化的 pattern 内部不能启动宿主 effect。
+        var previousReason = frame.EffectRejectionReason;
+        frame.EffectRejectionReason ??= "processing a destructuring pattern";
+        try
+        {
+            return ProcessPatternsCore(context, pattern, argument, environment, checkPatternPropertyReference);
+        }
+        finally
+        {
+            frame.EffectRejectionReason = previousReason;
+        }
+    }
+
+    private static JsValue ProcessPatternsCore(
+        EvaluationContext context,
+        DestructuringPattern pattern,
+        JsValue argument,
+        Environment? environment,
+        bool checkPatternPropertyReference)
     {
         if (pattern is ArrayPattern ap)
         {

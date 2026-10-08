@@ -6,6 +6,7 @@ using Jint.Extensions;
 using Jint.Native;
 using Jint.Native.Function;
 using Jint.Native.Object;
+using Jint.Runtime.Continuations;
 
 #pragma warning disable IL2067
 #pragma warning disable IL2072
@@ -13,7 +14,7 @@ using Jint.Native.Object;
 
 namespace Jint.Runtime.Interop;
 
-internal sealed class MethodInfoFunction : Function
+internal sealed partial class MethodInfoFunction : Function
 {
     private readonly Type _targetType;
     private readonly object? _target;
@@ -192,6 +193,9 @@ internal sealed class MethodInfoFunction : Function
     private readonly record struct MethodResolverState(Engine Engine, JsValue This, JsCallArguments Arguments);
 
     protected internal override JsValue Call(JsValue thisObject, JsCallArguments jsArguments)
+        => CallCore(thisObject, jsArguments, hostFrame: null);
+
+    private JsValue CallCore(JsValue thisObject, JsCallArguments jsArguments, HostContinuationFrame? hostFrame)
     {
         var converter = Engine.TypeConverter;
         var thisObj = ResolveThisObject(thisObject);
@@ -253,7 +257,7 @@ internal sealed class MethodInfoFunction : Function
                     // declined (non-exact argument) - fall through to the full binding path
                 }
 #endif
-                if (TryCall(method, arguments, thisObj, converter, out var fastResult))
+                if (TryCall(method, arguments, thisObj, converter, hostFrame, out var fastResult))
                 {
                     return fastResult;
                 }
@@ -263,7 +267,7 @@ internal sealed class MethodInfoFunction : Function
         {
             foreach (var (method, arguments, _) in InteropHelper.FindBestMatch(_engine, _methods, static (method, state) => ArgumentProvider(method, in state), state))
             {
-                if (TryCall(method, arguments, thisObj, converter, out var result))
+                if (TryCall(method, arguments, thisObj, converter, hostFrame, out var result))
                 {
                     return result;
                 }
@@ -373,6 +377,7 @@ internal sealed class MethodInfoFunction : Function
         JsCallArguments arguments,
         object? thisObj,
         ITypeConverter converter,
+        HostContinuationFrame? hostFrame,
         [NotNullWhen(true)] out JsValue? callResult)
     {
         callResult = null;
@@ -476,6 +481,8 @@ internal sealed class MethodInfoFunction : Function
             ThrowIncompatibleReceiver();
         }
 
+        var hostAwaitable = GetHostContinuationAdapter(method, resolvedMethod, hostFrame);
+
         try
         {
             if (isGenericDefinition)
@@ -498,13 +505,13 @@ internal sealed class MethodInfoFunction : Function
                 }
 
                 // conversion before the check so an awaitable result gets its continuation attached
-                callResult = FromObjectWithType(Engine, result, type: (resolvedMethod as MethodInfo)?.ReturnType);
+                callResult = ConvertMethodResult(result, (resolvedMethod as MethodInfo)?.ReturnType, hostAwaitable, hostFrame);
                 _engine.CheckAmortizedConstraintsAtHostBoundary();
                 return true;
             }
 
             var invokeResult = method.Invoke(thisObj, parameters);
-            callResult = FromObjectWithType(Engine, invokeResult, type: method.ReturnType);
+            callResult = ConvertMethodResult(invokeResult, method.ReturnType, hostAwaitable, hostFrame);
             _engine.CheckAmortizedConstraintsAtHostBoundary();
             return true;
         }

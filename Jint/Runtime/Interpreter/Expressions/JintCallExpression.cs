@@ -5,12 +5,13 @@ using Jint.Native;
 using Jint.Native.Function;
 using Jint.Native.Object;
 using Jint.Runtime.CallStack;
+using Jint.Runtime.Continuations;
 using Jint.Runtime.Environments;
 using Environment = Jint.Runtime.Environments.Environment;
 
 namespace Jint.Runtime.Interpreter.Expressions;
 
-internal sealed class JintCallExpression : JintExpression
+internal sealed partial class JintCallExpression : JintExpression
 {
     private readonly ExpressionCache _arguments = new();
     private readonly JintExpression _calleeExpression;
@@ -122,6 +123,12 @@ internal sealed class JintCallExpression : JintExpression
 
         if (!context.Engine._stackGuard.TryEnterOnCurrentStack())
         {
+            if (context.Engine.ActiveHostContinuationRun is not null)
+            {
+                Throw.RangeError(
+                    context.Engine.Realm,
+                    "The implicit host-continuation runtime cannot migrate JavaScript execution to another CLR thread when the native stack is exhausted.");
+            }
             return StackGuard.RunOnEmptyStack(EvaluateInternal, context);
         }
 
@@ -138,6 +145,10 @@ internal sealed class JintCallExpression : JintExpression
         // balance their context push/pop), so capture it once and probe the reference instead
         // of re-reading the execution context after every sub-expression.
         var suspendable = engine.ExecutionContext.Suspendable;
+        if (suspendable is HostContinuationFrame hostFrame)
+        {
+            return EvaluateHostContinuationCall(context, hostFrame);
+        }
         var tailPosition = ScriptFunction.CanPrepareTailCall(context, _isTailPosition);
 
         object reference;

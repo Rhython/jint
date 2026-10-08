@@ -12,7 +12,7 @@ using Environment = Jint.Runtime.Environments.Environment;
 
 namespace Jint.Native.Function;
 
-public sealed class ScriptFunction : Function, IConstructor
+public sealed partial class ScriptFunction : Function, IConstructor
 {
     internal bool _isClassConstructor;
     internal JsValue? _classFieldInitializerName;
