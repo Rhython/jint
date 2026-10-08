@@ -1083,6 +1083,7 @@ internal sealed class JsProxy : ObjectInstance, IConstructor, ICallable
     /// </summary>
     private void AssertNotRevoked(JsValue key)
     {
+        InvocationScopeProfile.ValidateValue(_engine, this);
         if (_target is null)
         {
             Throw.TypeError(_engine.Realm, $"Cannot perform '{key}' on a proxy that has been revoked");

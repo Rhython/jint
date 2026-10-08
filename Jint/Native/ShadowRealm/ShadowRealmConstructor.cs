@@ -48,6 +48,8 @@ public sealed class ShadowRealmConstructor : Constructor
                     variableEnvironment: realmRec.GlobalEnv,
                     privateEnvironment: null,
                     realm: realmRec,
+                    invocationScope: null,
+                    bindingMode: GlobalBindingMode.Lexical,
                     function: null,
                     // Base context for the shadow realm; realm eval/import push their own
                     // strict-correct contexts. Mirror the host realm's default strictness.

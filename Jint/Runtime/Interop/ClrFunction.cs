@@ -14,6 +14,10 @@ public sealed class ClrFunction : Function, IEquatable<ClrFunction>
     internal readonly JsCallDelegate _func;
     private readonly bool _bubbleExceptions;
     private readonly bool _hostSupplied;
+    private readonly string _invocationScopeOperationName;
+
+    internal bool IsHostSupplied => _hostSupplied;
+    internal override string InvocationScopeOperationName => _invocationScopeOperationName;
 
     public ClrFunction(
         Engine engine,
@@ -24,6 +28,7 @@ public sealed class ClrFunction : Function, IEquatable<ClrFunction>
         : base(engine, engine.Realm, JsString.CachedCreate(name))
     {
         _hostSupplied = true;
+        _invocationScopeOperationName = name;
         _func = func;
 
         _prototype = engine._originalIntrinsics.Function.PrototypeObject;
@@ -54,6 +59,7 @@ public sealed class ClrFunction : Function, IEquatable<ClrFunction>
         : base(engine, realm, JsString.CachedCreate(name))
     {
         _hostSupplied = hostSupplied;
+        _invocationScopeOperationName = name;
         _func = func;
 
         _prototype = realm.Intrinsics.Function.PrototypeObject;
@@ -67,6 +73,7 @@ public sealed class ClrFunction : Function, IEquatable<ClrFunction>
 
     protected internal override JsValue Call(JsValue thisObject, JsCallArguments arguments)
     {
+        InvocationScopeProfile.ValidateCallable(_engine, this);
         _engine._stackGuard.EnsureNativeStackHeadroom();
         if (_hostSupplied && _engine.ActiveHostContinuationRun is { } run)
         {

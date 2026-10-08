@@ -51,4 +51,6 @@ internal sealed class ReferencePool
         }
         _pool.Free(reference);
     }
+
+    internal void ClearScopedReferences() => _pool.Clear();
 }

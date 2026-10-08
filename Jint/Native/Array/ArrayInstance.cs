@@ -1102,10 +1102,13 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
 
         if (value is not null)
         {
+            InvocationScopeProfile.ValidateValue(_engine, value);
             return true;
         }
 
-        return TryGetValueUnlikely(index, out value);
+        var present = TryGetValueUnlikely(index, out value);
+        InvocationScopeProfile.ValidateValue(_engine, value);
+        return present;
     }
 
     /// <summary>
@@ -1123,6 +1126,7 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
             var v = temp[index];
             if (v is not null)
             {
+                InvocationScopeProfile.ValidateValue(_engine, v);
                 value = v;
                 return true;
             }

@@ -13,9 +13,9 @@
 
 ## 普通 CLR 对象方法的自动挂起
 
-`SetValue("api", service)` 可以直接暴露 Task／ValueTask 实例方法，但仍属于反射式 CLR interop。除服务方法／重载和 DTO 成员外，还需保留泛型 awaitable 的提取成员：`Task<T>.Result`，以及 `ValueTask<T>.AsTask` 和对应 `Task<T>.Result`。适配器按声明类型查找这些成员，不依赖编译器生成的异步状态机类型，也不动态生成泛型适配器。
+`SetValue("api", service)` 可以直接暴露 Task／ValueTask 实例方法，但仍属于反射式 CLR interop。业务需要保留服务方法／重载和 DTO 成员。implicit continuation 适配器自身通过 `DynamicDependency` 保留 `Task<T>.Result` 和 `ValueTask<T>.AsTask`；调用方无需为每个 awaitable 返回类型另写保留声明。适配器仅准入精确的 `Task`、`ValueTask` 及已闭合的 `Task<T>`、`ValueTask<T>`，按声明类型读取固定成员，不依赖编译器生成的异步状态机类型，也不动态生成泛型适配器。
 
-[smoke 程序](../../../Jint.HostContinuations.AotSmoke/Program.cs) 对其字符串服务及 `Task<string>`／`ValueTask<string>` 明确使用 `DynamicDependency`。业务应为自身的类型实例和结果制定保留策略；该示例不保证任意泛型方法、DTO、delegate 或反射绑定都可以无额外配置运行。
+[smoke 程序](../../../Jint.HostContinuations.AotSmoke/Program.cs) 仅对暴露的服务方法使用 `DynamicDependency`，对字符串及整数 Task／ValueTask 的 scoped continuation 实际提取结果，不手工保留 awaitable 成员。业务仍应为服务、DTO 和反射绑定制定保留策略；任意动态泛型方法及未知 awaitable 类型不在该适配器的准入合同中。
 
 自动绑定不会替代显式 request/result converter 的 NativeAOT 优势，也不会静默处理 `Task<JsValue>`。普通对象方法和显式强类型函数应分别建立真实原生 smoke。
 

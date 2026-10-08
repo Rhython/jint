@@ -79,6 +79,7 @@ internal sealed partial class JintCallExpression
                 if (ReferenceEquals(func, engine.Realm.Intrinsics.Eval))
                 {
                     engine._referencePool.Return(referenceRecord);
+                    InvocationScopeProfile.ValidateCallable(engine, func);
                     Throw.Error(engine, "Eval is not supported inside an implicit host-continuation call chain.");
                 }
 
@@ -108,6 +109,27 @@ internal sealed partial class JintCallExpression
                     thisObject = JsValue.Undefined;
                 }
                 reference = calleeReference;
+            }
+        }
+
+        if (engine.InvocationScopeInput is not null)
+        {
+            try
+            {
+                // Resolve and admit the actual callable before argument expressions can
+                // start host effects. The continuation dispatch bypasses the ordinary lane.
+                if (!func.IsObject() && engine._resolverWatchesCallee
+                    && engine._referenceResolver.TryGetCallable(engine, reference, out var resolved))
+                {
+                    func = resolved;
+                }
+                InvocationScopeProfile.ValidateCallable(engine, func);
+            }
+            catch
+            {
+                ClearHostArgumentCallData(hostFrame, hostCallData);
+                engine._referencePool.Return(referenceRecord);
+                throw;
             }
         }
 
@@ -156,6 +178,7 @@ internal sealed partial class JintCallExpression
             {
                 ThrowReferenceNotFunction(referenceRecord, reference, engine);
             }
+            InvocationScopeProfile.ValidateCallable(engine, func);
 
             if (IsFunctionFlagged(func))
             {
@@ -176,6 +199,8 @@ internal sealed partial class JintCallExpression
                                 ? hostFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
                                 : functionInstance is MethodInfoFunction methodInfoFunction
                                     ? methodInfoFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
+                                    : functionInstance is DelegateWrapper delegateWrapper
+                                        ? delegateWrapper.CallWithHostContinuation(thisObject, arguments, hostFrame)
                                     : functionInstance.Call(thisObject, arguments);
                 }
                 finally

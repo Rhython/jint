@@ -1607,7 +1607,7 @@ public sealed partial class ArrayPrototype : ArrayInstance
 
             var v = items[i];
             // Spec: undefined elements sort to the end and are not coerced via ToString.
-            keys[i] = v.IsUndefined() ? null : TypeConverter.ToString(v);
+            keys[i] = v.IsUndefined() ? null : TypeConverter.ToString(_engine, v);
         }
 
         var indices = new int[itemCount];
@@ -1870,7 +1870,7 @@ public sealed partial class ArrayPrototype : ArrayInstance
         var o = ArrayOperations.For(_realm, thisObject, forWrite: false);
         var len = o.GetLongLength();
 
-        var sep = TypeConverter.ToString(separator.IsUndefined() ? JsString.CommaString : separator);
+        var sep = TypeConverter.ToString(_engine, separator.IsUndefined() ? JsString.CommaString : separator);
 
         // as per the spec, this has to be called after ToString(separator)
         if (len == 0)
@@ -1883,11 +1883,11 @@ public sealed partial class ArrayPrototype : ArrayInstance
             return JsString.Empty;
         }
 
-        static string StringFromJsValue(JsValue value)
+        string StringFromJsValue(JsValue value)
         {
             return value.IsNullOrUndefined()
                 ? ""
-                : TypeConverter.ToString(value);
+                : TypeConverter.ToString(_engine, value);
         }
 
         // try/finally so a Constraints.Check() throw inside the loop cannot leak the entry on the

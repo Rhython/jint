@@ -33,6 +33,8 @@ internal sealed partial class Foo
             _length = new global::Jint.Runtime.Descriptors.PropertyDescriptor(global::Jint.Native.JsNumber.Create(0), global::Jint.Runtime.Descriptors.PropertyFlag.Configurable);
         }
 
+        internal override string InvocationScopeOperationName => "values";
+
         protected internal override global::Jint.Native.JsValue Call(global::Jint.Native.JsValue thisObject, global::Jint.Native.JsValue[] arguments)
         {
             return Foo.Values(thisObject);

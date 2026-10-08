@@ -40,6 +40,7 @@ namespace Jint.Native;
 [StructLayout(LayoutKind.Auto)]
 internal readonly struct CallbackInvoker
 {
+    private readonly Engine _engine;
     private readonly ICallable _callable;
 
     // Non-null together, and only when the register lane took: the callee and the State its own
@@ -62,6 +63,8 @@ internal readonly struct CallbackInvoker
     {
         Debug.Assert(argumentCount is > 0 and <= 4, "the register lane serves at most four arguments");
 
+        _engine = engine;
+        if (callable is JsValue target) InvocationScopeProfile.ValidateCallable(engine, target);
         _callable = callable;
         _argumentCount = argumentCount;
         _hasLastArgument = lastArgument is not null;
@@ -132,11 +135,12 @@ internal readonly struct CallbackInvoker
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public JsValue Call(JsValue thisArgument, JsValue argument0)
     {
+        ValidateInput(thisArgument, argument0);
         Debug.Assert(_argumentCount == (_hasLastArgument ? 2 : 1), "leading arguments plus the fixed one must be the callback's arity");
 
         if (_registerTarget is not null)
         {
-            return _registerTarget.CallFromRegisters(
+            return ValidateResult(_registerTarget.CallFromRegisters(
                 thisArgument,
                 argument0,
                 _lastArgument,
@@ -144,12 +148,12 @@ internal readonly struct CallbackInvoker
                 JsValue.Undefined,
                 _argumentCount,
                 _registerState!,
-                ownsFrame: false);
+                ownsFrame: false));
         }
 
         var arguments = _arguments;
         Arguments.WriteNoTypeCheck(arguments, 0, argument0);
-        return _callable.Call(thisArgument, arguments);
+        return ValidateResult(_callable.Call(thisArgument, arguments));
     }
 
     /// <summary>
@@ -159,11 +163,13 @@ internal readonly struct CallbackInvoker
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public JsValue Call(JsValue thisArgument, JsValue argument0, JsValue argument1)
     {
+        ValidateInput(thisArgument, argument0);
+        InvocationScopeProfile.ValidateValue(_engine, argument1);
         Debug.Assert(_argumentCount == (_hasLastArgument ? 3 : 2), "leading arguments plus the fixed one must be the callback's arity");
 
         if (_registerTarget is not null)
         {
-            return _registerTarget.CallFromRegisters(
+            return ValidateResult(_registerTarget.CallFromRegisters(
                 thisArgument,
                 argument0,
                 argument1,
@@ -171,13 +177,13 @@ internal readonly struct CallbackInvoker
                 JsValue.Undefined,
                 _argumentCount,
                 _registerState!,
-                ownsFrame: false);
+                ownsFrame: false));
         }
 
         var arguments = _arguments;
         Arguments.WriteNoTypeCheck(arguments, 0, argument0);
         Arguments.WriteNoTypeCheck(arguments, 1, argument1);
-        return _callable.Call(thisArgument, arguments);
+        return ValidateResult(_callable.Call(thisArgument, arguments));
     }
 
     /// <summary>
@@ -187,11 +193,14 @@ internal readonly struct CallbackInvoker
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public JsValue Call(JsValue thisArgument, JsValue argument0, JsValue argument1, JsValue argument2)
     {
+        ValidateInput(thisArgument, argument0);
+        InvocationScopeProfile.ValidateValue(_engine, argument1);
+        InvocationScopeProfile.ValidateValue(_engine, argument2);
         Debug.Assert(_argumentCount == (_hasLastArgument ? 4 : 3), "leading arguments plus the fixed one must be the callback's arity");
 
         if (_registerTarget is not null)
         {
-            return _registerTarget.CallFromRegisters(
+            return ValidateResult(_registerTarget.CallFromRegisters(
                 thisArgument,
                 argument0,
                 argument1,
@@ -199,14 +208,31 @@ internal readonly struct CallbackInvoker
                 _lastArgument,
                 _argumentCount,
                 _registerState!,
-                ownsFrame: false);
+                ownsFrame: false));
         }
 
         var arguments = _arguments;
         Arguments.WriteNoTypeCheck(arguments, 0, argument0);
         Arguments.WriteNoTypeCheck(arguments, 1, argument1);
         Arguments.WriteNoTypeCheck(arguments, 2, argument2);
-        return _callable.Call(thisArgument, arguments);
+        return ValidateResult(_callable.Call(thisArgument, arguments));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void ValidateInput(JsValue thisArgument, JsValue argument0)
+    {
+        if (_engine.InvocationScopeInput is null) return;
+        if (_callable is JsValue target) InvocationScopeProfile.ValidateCallable(_engine, target);
+        InvocationScopeProfile.ValidateValue(_engine, thisArgument);
+        InvocationScopeProfile.ValidateValue(_engine, argument0);
+        InvocationScopeProfile.ValidateValue(_engine, _lastArgument);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private JsValue ValidateResult(JsValue result)
+    {
+        InvocationScopeProfile.ValidateValue(_engine, result);
+        return result;
     }
 
     /// <summary>

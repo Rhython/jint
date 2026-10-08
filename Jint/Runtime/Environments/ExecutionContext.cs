@@ -1,3 +1,4 @@
+using Jint.Native;
 using Jint.Native.AsyncFunction;
 using Jint.Native.AsyncGenerator;
 using Jint.Native.Function;
@@ -14,6 +15,8 @@ internal readonly struct ExecutionContext
         Environment variableEnvironment,
         PrivateEnvironment? privateEnvironment,
         Realm realm,
+        JsScope? invocationScope,
+        GlobalBindingMode bindingMode,
         GeneratorInstance? generator = null,
         Function? function = null,
         ParserOptions? parserOptions = null,
@@ -27,6 +30,8 @@ internal readonly struct ExecutionContext
         VariableEnvironment = variableEnvironment;
         PrivateEnvironment = privateEnvironment;
         Realm = realm;
+        InvocationScope = invocationScope;
+        BindingMode = bindingMode;
         Function = function;
         Generator = generator;
         ParserOptions = parserOptions;
@@ -41,6 +46,8 @@ internal readonly struct ExecutionContext
     public readonly Environment VariableEnvironment;
     public readonly PrivateEnvironment? PrivateEnvironment;
     public readonly Realm Realm;
+    public readonly JsScope? InvocationScope;
+    public readonly GlobalBindingMode BindingMode;
     public readonly Function? Function;
     public readonly GeneratorInstance? Generator;
     public readonly ParserOptions? ParserOptions;
@@ -85,32 +92,32 @@ internal readonly struct ExecutionContext
 
     public ExecutionContext UpdateLexicalEnvironment(Environment lexicalEnvironment)
     {
-        return new ExecutionContext(ScriptOrModule, lexicalEnvironment, VariableEnvironment, PrivateEnvironment, Realm, Generator, Function, ParserOptions, AsyncFunction, AsyncGenerator, Strict, HostContinuationFrame);
+        return new ExecutionContext(ScriptOrModule, lexicalEnvironment, VariableEnvironment, PrivateEnvironment, Realm, InvocationScope, BindingMode, Generator, Function, ParserOptions, AsyncFunction, AsyncGenerator, Strict, HostContinuationFrame);
     }
 
     public ExecutionContext UpdateVariableEnvironment(Environment variableEnvironment)
     {
-        return new ExecutionContext(ScriptOrModule, LexicalEnvironment, variableEnvironment, PrivateEnvironment, Realm, Generator, Function, ParserOptions, AsyncFunction, AsyncGenerator, Strict, HostContinuationFrame);
+        return new ExecutionContext(ScriptOrModule, LexicalEnvironment, variableEnvironment, PrivateEnvironment, Realm, InvocationScope, BindingMode, Generator, Function, ParserOptions, AsyncFunction, AsyncGenerator, Strict, HostContinuationFrame);
     }
 
     public ExecutionContext UpdatePrivateEnvironment(PrivateEnvironment? privateEnvironment)
     {
-        return new ExecutionContext(ScriptOrModule, LexicalEnvironment, VariableEnvironment, privateEnvironment, Realm, Generator, Function, ParserOptions, AsyncFunction, AsyncGenerator, Strict, HostContinuationFrame);
+        return new ExecutionContext(ScriptOrModule, LexicalEnvironment, VariableEnvironment, privateEnvironment, Realm, InvocationScope, BindingMode, Generator, Function, ParserOptions, AsyncFunction, AsyncGenerator, Strict, HostContinuationFrame);
     }
 
     public ExecutionContext UpdateGenerator(GeneratorInstance generator)
     {
-        return new ExecutionContext(ScriptOrModule, LexicalEnvironment, VariableEnvironment, PrivateEnvironment, Realm, generator, Function, ParserOptions, AsyncFunction, AsyncGenerator, Strict, HostContinuationFrame);
+        return new ExecutionContext(ScriptOrModule, LexicalEnvironment, VariableEnvironment, PrivateEnvironment, Realm, InvocationScope, BindingMode, generator, Function, ParserOptions, AsyncFunction, AsyncGenerator, Strict, HostContinuationFrame);
     }
 
     public ExecutionContext UpdateAsyncFunction(AsyncFunctionInstance asyncFunction)
     {
-        return new ExecutionContext(ScriptOrModule, LexicalEnvironment, VariableEnvironment, PrivateEnvironment, Realm, Generator, Function, ParserOptions, asyncFunction, AsyncGenerator, Strict, HostContinuationFrame);
+        return new ExecutionContext(ScriptOrModule, LexicalEnvironment, VariableEnvironment, PrivateEnvironment, Realm, InvocationScope, BindingMode, Generator, Function, ParserOptions, asyncFunction, AsyncGenerator, Strict, HostContinuationFrame);
     }
 
     public ExecutionContext UpdateAsyncGenerator(AsyncGeneratorInstance asyncGenerator)
     {
-        return new ExecutionContext(ScriptOrModule, LexicalEnvironment, VariableEnvironment, PrivateEnvironment, Realm, Generator, Function, ParserOptions, AsyncFunction, asyncGenerator, Strict, HostContinuationFrame);
+        return new ExecutionContext(ScriptOrModule, LexicalEnvironment, VariableEnvironment, PrivateEnvironment, Realm, InvocationScope, BindingMode, Generator, Function, ParserOptions, AsyncFunction, asyncGenerator, Strict, HostContinuationFrame);
     }
 
     /// <summary>

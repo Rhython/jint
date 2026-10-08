@@ -537,6 +537,7 @@ internal sealed class HostContinuationRun
         ScriptFunction function,
         JsValue thisObject,
         JsValue[] arguments,
+        JsScope? scope,
         Func<Engine, JsValue, object?> completionConverter,
         CancellationToken cancellationToken)
     {
@@ -547,6 +548,7 @@ internal sealed class HostContinuationRun
         IsFunctionInvocation = true;
         ThisObject = thisObject;
         Arguments = arguments;
+        RootScope = scope;
         _completionConverter = completionConverter;
         OwnerThreadId = System.Environment.CurrentManagedThreadId;
         Identity = new HostContinuationIdentity(engine.HostContinuationGeneration);
@@ -565,6 +567,7 @@ internal sealed class HostContinuationRun
     internal ScriptFunction? Function { get; private set; }
     internal JsValue? ThisObject { get; private set; }
     internal JsValue[]? Arguments { get; private set; }
+    internal JsScope? RootScope { get; private set; }
     internal HostContinuationFrame? FunctionFrame { get; set; }
     internal Engine Engine { get; }
     internal IHostContinuationScheduler Scheduler { get; }
@@ -864,6 +867,7 @@ internal sealed class HostContinuationRun
                 Function = null;
                 ThisObject = null;
                 Arguments = null;
+                RootScope = null;
                 _completionConverter = null;
                 if (IsCompleted) _convertedCompletion = null;
                 Volatile.Write(ref _cleaned, 1);

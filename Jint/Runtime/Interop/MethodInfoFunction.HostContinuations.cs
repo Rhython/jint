@@ -18,12 +18,23 @@ internal sealed partial class MethodInfoFunction
         HostContinuationFrame? hostFrame)
     {
         var run = _engine.ActiveHostContinuationRun;
+        var returnType = (resolvedMethod as MethodInfo)?.ReturnType;
+        var scopedAwaitable = _engine.InvocationScopeInput is not null && HostAwaitableAdapter.IsAwaitableReturnType(returnType);
+        if (scopedAwaitable
+            && (run is null || hostFrame is null || method.IsStatic || method.IsExtensionMethod))
+        {
+            Throw.Error(_engine,
+                "A declared asynchronous CLR method requires a direct host-continuation call with an explicit scope. Synchronous scoped entries and native callbacks cannot start the operation.");
+        }
         if (run is null || method.IsStatic || method.IsExtensionMethod)
         {
             return null;
         }
 
-        var returnType = (resolvedMethod as MethodInfo)?.ReturnType;
+        // A typed object converter can own the Task value's conversion, but does not
+        // authorize starting the declared I/O at a forbidden scoped effect boundary.
+        if (scopedAwaitable) VerifyAwaitableEffectBoundary(run, hostFrame);
+
         if (_engine._objectConverterTypeFilter?.Claims(returnType) == true)
         {
             // 注册的 converter 可能接管 awaitable 本体时，完整保留普通转换路径。
@@ -32,9 +43,25 @@ internal sealed partial class MethodInfoFunction
         var adapter = HostAwaitableAdapter.ForReturnType(returnType);
         if (adapter is null)
         {
+            if (_engine.InvocationScopeInput is not null && HostAwaitableAdapter.IsAwaitableReturnType(returnType))
+            {
+                Throw.Error(_engine, "This declared awaitable type is not supported by implicit host continuations.");
+            }
             return null;
         }
 
+        if (!scopedAwaitable) VerifyAwaitableEffectBoundary(run, hostFrame);
+        if (adapter.ReturnsJavaScriptValue)
+        {
+            Throw.TypeError(_engine.Realm,
+                "An implicit asynchronous CLR method must return CLR data, not JsValue. Use an explicit host-continuation result converter for JavaScript values.");
+        }
+
+        return adapter;
+    }
+
+    private void VerifyAwaitableEffectBoundary(HostContinuationRun run, HostContinuationFrame? hostFrame)
+    {
         run.VerifyOwnerThread();
         if (hostFrame is null
             || !ReferenceEquals(hostFrame.Run, run)
@@ -45,14 +72,7 @@ internal sealed partial class MethodInfoFunction
             Throw.Error(_engine,
                 "An implicit asynchronous CLR method can only be called from a direct synchronous host-continuation call chain. Native callbacks, getters, async functions, generators, call, apply and bind are not supported.");
         }
-        hostFrame.VerifyEffectAllowed();
-        if (adapter.ReturnsJavaScriptValue)
-        {
-            Throw.TypeError(_engine.Realm,
-                "An implicit asynchronous CLR method must return CLR data, not JsValue. Use an explicit host-continuation result converter for JavaScript values.");
-        }
-
-        return adapter;
+        hostFrame!.VerifyEffectAllowed();
     }
 
     private JsValue ConvertMethodResult(

@@ -52,6 +52,7 @@ public abstract partial class Function : ObjectInstance, ICallable
     internal Environment? _environment;
     internal readonly JintFunctionDefinition? _functionDefinition;
     internal readonly FunctionThisMode _thisMode;
+    internal readonly GlobalBindingMode _globalBindingMode;
     internal JsValue _homeObject = Undefined;
     internal ConstructorKind _constructorKind = ConstructorKind.Base;
 
@@ -83,6 +84,7 @@ public abstract partial class Function : ObjectInstance, ICallable
         : this(engine, realm, name: null, thisMode)
     {
         _functionDefinition = function;
+        _globalBindingMode = engine.ExecutionContext.BindingMode;
         _environment = env;
         if (function.JsName is not null)
         {
@@ -134,7 +136,21 @@ public abstract partial class Function : ObjectInstance, ICallable
 
     internal override bool IsCallable => true;
 
-    JsValue ICallable.Call(JsValue thisObject, params JsCallArguments arguments) => Call(thisObject, arguments);
+    // Native operation identity is independent of script's configurable `name` property.
+    internal virtual string? InvocationScopeOperationName => null;
+
+    JsValue ICallable.Call(JsValue thisObject, params JsCallArguments arguments)
+    {
+        InvocationScopeProfile.ValidateCallable(_engine, this);
+        if (_engine.InvocationScopeInput is not null)
+        {
+            InvocationScopeProfile.ValidateValue(_engine, thisObject);
+            foreach (var argument in arguments) InvocationScopeProfile.ValidateValue(_engine, argument);
+        }
+        var result = Call(thisObject, arguments);
+        InvocationScopeProfile.ValidateValue(_engine, result);
+        return result;
+    }
 
     /// <summary>
     /// Executed when a function object is used as a function
@@ -589,7 +605,9 @@ public abstract partial class Function : ObjectInstance, ICallable
             if (thisArgument is null || thisArgument.IsNullOrUndefined())
             {
                 var globalEnv = calleeRealm.GlobalEnv;
-                thisValue = globalEnv.GlobalThisValue;
+                thisValue = _globalBindingMode == GlobalBindingMode.InvocationScope
+                    ? calleeContext.InvocationScope!.GlobalObject
+                    : globalEnv.GlobalThisValue;
             }
             else
             {
@@ -619,6 +637,8 @@ public abstract partial class Function : ObjectInstance, ICallable
             variableEnvironment: localEnv,
             _privateEnvironment,
             calleeRealm,
+            invocationScope: _engine.InvocationScopeInput,
+            bindingMode: _globalBindingMode,
             generator: null,
             function: this,
             strict: strict,

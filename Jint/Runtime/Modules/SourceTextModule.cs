@@ -321,7 +321,7 @@ internal class SourceTextModule : CyclicModule
         }
 
         // Module code is always strict.
-        var moduleContext = new ExecutionContext(this, _environment, _environment, null, realm, null, strict: true);
+        var moduleContext = new ExecutionContext(this, _environment, _environment, null, realm, invocationScope: null, bindingMode: GlobalBindingMode.Lexical, generator: null, strict: true);
         _context = moduleContext;
 
         _engine.EnterExecutionContext(in _context);
@@ -404,6 +404,8 @@ internal class SourceTextModule : CyclicModule
             _environment,
             privateEnvironment: null,
             _realm,
+            invocationScope: null,
+            bindingMode: GlobalBindingMode.Lexical,
             parserOptions: _parserOptions,
             strict: true,
             hostContinuationFrame: hostRun?.Root);

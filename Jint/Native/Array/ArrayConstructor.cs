@@ -49,6 +49,10 @@ public sealed partial class ArrayConstructor : Constructor
     [JsFunction(Length = 1)]
     private JsValue From(JsValue thisObject, JsCallArguments arguments)
     {
+        if (thisObject.IsConstructor)
+        {
+            InvocationScopeProfile.ValidateCallable(_engine, thisObject);
+        }
         var items = arguments.At(0);
         var mapFunction = arguments.At(1);
         var callable = !mapFunction.IsUndefined() ? GetCallable(mapFunction) : null;
@@ -68,6 +72,7 @@ public sealed partial class ArrayConstructor : Constructor
             // IConstructor and are all rejected by IsConstructor. Fall back to ArrayCreate for those.
             if (!ReferenceEquals(this, thisObject) && thisObject.IsConstructor)
             {
+                InvocationScopeProfile.ValidateCallable(_engine, thisObject);
                 var instance = ((IConstructor) thisObject).Construct([], thisObject);
                 var iterator = items.GetIterator(_realm, method: usingIterator);
                 var protocol = new ArrayProtocol(_engine, thisArg, instance, iterator, callable);
@@ -264,6 +269,7 @@ public sealed partial class ArrayConstructor : Constructor
         ObjectInstance instance;
         if (!ReferenceEquals(this, c) && c.IsConstructor)
         {
+            InvocationScopeProfile.ValidateCallable(_engine, c);
             instance = ((IConstructor) c).Construct([], c);
         }
         else
@@ -502,6 +508,7 @@ public sealed partial class ArrayConstructor : Constructor
             ObjectInstance a;
             if (!ReferenceEquals(c, this) && c.IsConstructor)
             {
+                InvocationScopeProfile.ValidateCallable(_engine, c);
                 a = ((IConstructor) c).Construct([(JsNumber) longLen], c);
             }
             else
@@ -637,6 +644,7 @@ public sealed partial class ArrayConstructor : Constructor
         if (!ReferenceEquals(thisObj, this) && thisObj.IsConstructor)
         {
             var argumentsList = new JsValue[] { length };
+            InvocationScopeProfile.ValidateCallable(_engine, thisObj);
             a = Construct((IConstructor) thisObj, argumentsList);
         }
         else
@@ -723,6 +731,7 @@ public sealed partial class ArrayConstructor : Constructor
         ObjectInstance a;
         if (thisObject.IsConstructor)
         {
+            InvocationScopeProfile.ValidateCallable(_engine, thisObject);
             a = ((IConstructor) thisObject).Construct([len], thisObject);
         }
         else
@@ -1034,6 +1043,7 @@ public sealed partial class ArrayConstructor : Constructor
         }
 
         var c = originalArray.Get(CommonProperties.Constructor);
+        InvocationScopeProfile.ValidateValue(_engine, c);
 
         if (c.IsConstructor)
         {
@@ -1051,6 +1061,7 @@ public sealed partial class ArrayConstructor : Constructor
         if (c.IsObject())
         {
             c = c.Get(GlobalSymbolRegistry.Species);
+            InvocationScopeProfile.ValidateValue(_engine, c);
             if (c.IsNull())
             {
                 c = Undefined;
@@ -1069,6 +1080,7 @@ public sealed partial class ArrayConstructor : Constructor
             Throw.TypeError(_realm, "The constructor's [Symbol.species] property is not a constructor");
         }
 
+        InvocationScopeProfile.ValidateCallable(_engine, c);
         return ((IConstructor) c).Construct([JsNumber.Create(length)], c);
     }
 

@@ -554,6 +554,7 @@ public sealed class JsonSerializer
     /// </summary>
     private JsValue UnwrapValueSlow(JsValue key, JsValue holder, JsValue value)
     {
+        InvocationScopeProfile.ValidateValue(_engine, value);
         var isBigInt = value is BigIntInstance || value.IsBigInt();
         if (value.IsObject() || isBigInt)
         {
@@ -566,7 +567,9 @@ public sealed class JsonSerializer
             {
                 if (toJson.AsObject() is ICallable callableToJson)
                 {
+                    InvocationScopeProfile.ValidateCallable(_engine, toJson);
                     value = callableToJson.Call(value, TypeConverter.ToPropertyKey(key));
+                    InvocationScopeProfile.ValidateValue(_engine, value);
                 }
             }
         }

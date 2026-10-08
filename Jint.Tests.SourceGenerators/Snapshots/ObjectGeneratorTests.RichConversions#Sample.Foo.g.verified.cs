@@ -48,6 +48,16 @@ internal sealed partial class Foo
             _length = new global::Jint.Runtime.Descriptors.PropertyDescriptor(global::Jint.Native.JsNumber.Create(GetLength(slot)), global::Jint.Runtime.Descriptors.PropertyFlag.Configurable);
         }
 
+        internal override string InvocationScopeOperationName => _slot switch
+        {
+            Slot.ByteAt => "byteAt",
+            Slot.Echo => "echo",
+            Slot.EchoJs => "echoJs",
+            Slot.Trunc => "trunc",
+            Slot.Wrap => "wrap",
+            _ => throw UnknownSlot(_slot)
+        };
+
         protected internal override global::Jint.Native.JsValue Call(global::Jint.Native.JsValue thisObject, global::Jint.Native.JsValue[] arguments)
         {
             switch (_slot)

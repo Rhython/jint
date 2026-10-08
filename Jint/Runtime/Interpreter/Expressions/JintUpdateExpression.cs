@@ -76,6 +76,7 @@ internal sealed class JintUpdateExpression : JintExpression
     {
         var engine = context.Engine;
         if (_leftIdentifier is null
+            || engine.ExecutionContext.BindingMode == GlobalBindingMode.InvocationScope
             || context.OperatorOverloadingAllowed
             || engine.ExecutionContext.Suspendable is not null)
         {
@@ -111,6 +112,7 @@ internal sealed class JintUpdateExpression : JintExpression
     {
         var engine = context.Engine;
         if (context.OperatorOverloadingAllowed
+            || engine.ExecutionContext.BindingMode == GlobalBindingMode.InvocationScope
             || engine.ExecutionContext.Suspendable is not null)
         {
             result = null;

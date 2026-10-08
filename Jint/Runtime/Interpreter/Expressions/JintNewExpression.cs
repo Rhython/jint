@@ -35,7 +35,7 @@ internal sealed class JintNewExpression : JintExpression, Jint.Runtime.Continuat
 
     protected override object EvaluateInternal(EvaluationContext context)
     {
-        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
+        context.Engine.TrackHostInvocationCache(this);
         var engine = context.Engine;
 
         var hostFrame = engine.ExecutionContext.Suspendable as HostContinuationFrame;
@@ -53,6 +53,12 @@ internal sealed class JintNewExpression : JintExpression, Jint.Runtime.Continuat
             jsValue = _calleeExpression.GetValue(context);
         }
 
+        if (context.IsSuspended())
+        {
+            return jsValue;
+        }
+        InvocationScopeProfile.ValidateCallable(engine, jsValue);
+
         var isCachedConstructor = ReferenceEquals(jsValue, _cachedConstructor);
         if (isCachedConstructor
             && _cachedLeafZeroArg
@@ -63,11 +69,6 @@ internal sealed class JintNewExpression : JintExpression, Jint.Runtime.Continuat
             // resolve its script location from the last syntax element.
             context.LastSyntaxElement = _expression;
             return ((IConstructor) jsValue).Construct(Arguments.Empty, jsValue);
-        }
-
-        if (context.IsSuspended())
-        {
-            return jsValue;
         }
 
         var arguments = _arguments.ArgumentListEvaluation(context, this, out var rented);

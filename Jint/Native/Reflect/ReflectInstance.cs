@@ -35,6 +35,7 @@ internal sealed partial class ReflectInstance : BuiltinShapeObject
     [JsFunction]
     private JsValue Apply(JsValue thisObject, JsValue target, JsValue thisArgument, JsValue argumentsList)
     {
+        InvocationScopeProfile.ValidateCallable(_engine, target);
         if (!target.IsCallable)
         {
             Throw.TypeError(_realm, "Reflect.apply requires the first argument to be a function");
@@ -59,6 +60,8 @@ internal sealed partial class ReflectInstance : BuiltinShapeObject
     [JsFunction(Length = 2)]
     private JsValue Construct(JsValue thisObject, JsCallArguments arguments)
     {
+        InvocationScopeProfile.ValidateCallable(_engine, arguments.At(0));
+        InvocationScopeProfile.ValidateCallable(_engine, arguments.At(2, arguments.At(0)));
         var target = AssertConstructor(_engine, arguments.At(0));
 
         var newTargetArgument = arguments.At(2, arguments[0]);

@@ -15,6 +15,7 @@ internal abstract class ArrayOperations : IEnumerable<JsValue>
 
     public static ArrayOperations For(Realm realm, JsValue value, bool forWrite)
     {
+        InvocationScopeProfile.ValidateValue(realm.GlobalObject.Engine, value);
         if (!forWrite)
         {
             if (value.IsString())
@@ -398,6 +399,7 @@ internal abstract class ArrayOperations : IEnumerable<JsValue>
                     Throw.TypeErrorNoEngine("invalid type");
                 }
 
+                InvocationScopeProfile.ValidateValue(_target.Engine, value);
                 jsValues[writeIndex++] = (JsValue?) value ?? JsValue.Undefined;
             }
 
@@ -618,6 +620,7 @@ internal abstract class ArrayOperations : IEnumerable<JsValue>
             {
                 if (index < (ulong) data.Length && data[(int) index] is { } value)
                 {
+                    InvocationScopeProfile.ValidateValue(_target.Engine, value);
                     return value;
                 }
 
@@ -640,6 +643,7 @@ internal abstract class ArrayOperations : IEnumerable<JsValue>
                 if (index < (ulong) data.Length && data[(int) index] is { } element)
                 {
                     value = element;
+                    InvocationScopeProfile.ValidateValue(_target.Engine, value);
                     return true;
                 }
 

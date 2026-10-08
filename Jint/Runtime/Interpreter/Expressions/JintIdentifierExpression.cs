@@ -13,6 +13,8 @@ internal sealed class JintIdentifierExpression : JintExpression, Jint.Runtime.Co
     {
         _cachedEnvironment = null;
         _cachedSlotEnv = null;
+        _cachedGlobalEnv = null;
+        _cachedGlobalDescriptor = null;
         _slotChainMemo = null;
         _nestedChainMemo = null;
         _numberSlotCache = default;
@@ -118,8 +120,13 @@ internal sealed class JintIdentifierExpression : JintExpression, Jint.Runtime.Co
     /// </summary>
     internal bool TryReadNumber(EvaluationContext context, out double value)
     {
-        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
+        context.Engine.TrackHostInvocationCache(this);
         var engine = context.Engine;
+        if (engine.InvocationScopeInput is not null)
+        {
+            value = 0;
+            return false;
+        }
         if (_numberSlotCache.TryResolve(engine, engine.ExecutionContext.LexicalEnvironment, _identifier, out var slotEnv, out var slotIndex))
         {
             return slotEnv.TryGetNumberSlot(slotIndex, out value);
@@ -140,7 +147,7 @@ internal sealed class JintIdentifierExpression : JintExpression, Jint.Runtime.Co
 
     protected override object EvaluateInternal(EvaluationContext context)
     {
-        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
+        context.Engine.TrackHostInvocationCache(this);
         var engine = context.Engine;
         ref readonly var executionContext = ref engine.ExecutionContext;
         var env = executionContext.LexicalEnvironment;
@@ -174,11 +181,25 @@ internal sealed class JintIdentifierExpression : JintExpression, Jint.Runtime.Co
 
     public override JsValue GetValue(EvaluationContext context)
     {
-        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
+        var value = GetValueCore(context);
+        InvocationScopeProfile.ValidateValue(context.Engine, value);
+        return value;
+    }
+
+    private JsValue GetValueCore(EvaluationContext context)
+    {
+        context.Engine.TrackHostInvocationCache(this);
         // need to notify correct node when taking shortcut
         context.LastSyntaxElement = _expression;
 
         var identifier = Identifier;
+        if (context.Engine.ExecutionContext.BindingMode == GlobalBindingMode.InvocationScope)
+        {
+            // The property anchor follows the invocation, including inherited names such as
+            // undefined. Neither calculated values nor a prior invocation's descriptor proves
+            // which binding the current scope supplies.
+            return GetScopedValue(context, identifier);
+        }
         if (identifier.CalculatedValue is not null)
         {
             return identifier.CalculatedValue;
@@ -311,6 +332,24 @@ internal sealed class JintIdentifierExpression : JintExpression, Jint.Runtime.Co
         return MaterializeIfArguments(value);
     }
 
+    private JsValue GetScopedValue(EvaluationContext context, Environment.BindingName identifier)
+    {
+        var engine = context.Engine;
+        ref readonly var executionContext = ref engine.ExecutionContext;
+        if (JintEnvironment.TryGetIdentifierEnvironmentWithBindingValue(
+                executionContext.LexicalEnvironment, identifier, executionContext.Strict, out _, out var value))
+        {
+            if (value is null)
+            {
+                ThrowNotInitialized(engine);
+            }
+            return MaterializeIfArguments(value);
+        }
+
+        var reference = engine._referencePool.Rent(Reference.Unresolvable, identifier.Value, executionContext.Strict, thisValue: null);
+        return MaterializeIfArguments(engine.GetValue(reference, returnReferenceToPool: true));
+    }
+
     /// <summary>
     /// Validates the global-binding cache for the current environment: neither the global
     /// object's own-property shape nor the global lexical declaration set may have changed,
@@ -324,6 +363,10 @@ internal sealed class JintIdentifierExpression : JintExpression, Jint.Runtime.Co
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal Runtime.Descriptors.PropertyDescriptor? TryGetValidatedGlobalDescriptor(Engine engine, Environment env)
     {
+        if (engine.InvocationScopeInput is not null)
+        {
+            return null;
+        }
         var cachedGlobalEnv = _cachedGlobalEnv;
         if (cachedGlobalEnv is null)
         {
@@ -403,7 +446,7 @@ internal sealed class JintIdentifierExpression : JintExpression, Jint.Runtime.Co
 
             if (ReferenceEquals(search, cachedGlobalEnv))
             {
-                engine.ActiveHostContinuationRun?.TrackCache(this);
+                engine.TrackHostInvocationCache(this);
                 _nestedChainMemo = new NestedChainMemo(env, next1, next2, next3, engine._envBindingInjectionEpoch);
                 return _cachedGlobalDescriptor;
             }
@@ -441,6 +484,10 @@ internal sealed class JintIdentifierExpression : JintExpression, Jint.Runtime.Co
     /// </summary>
     internal void TryRememberGlobalBinding(GlobalEnvironment globalEnv)
     {
+        if (globalEnv._engine.InvocationScopeInput is not null)
+        {
+            return;
+        }
         var identifier = _identifier;
         if (globalEnv._globalObject is not { } globalObject
             || globalEnv._declarativeRecord.HasBinding(identifier.Key))
@@ -466,6 +513,7 @@ internal sealed class JintIdentifierExpression : JintExpression, Jint.Runtime.Co
             && descriptor.IsDataDescriptor()
             && (descriptor._flags & Runtime.Descriptors.PropertyFlag.CustomJsValue) == Runtime.Descriptors.PropertyFlag.None)
         {
+            globalEnv._engine.TrackHostInvocationCache(this);
             _cachedGlobalEnv = globalEnv;
             _cachedGlobalDescriptor = descriptor;
             _cachedGlobalShapeVersion = globalObject._propertiesVersion;

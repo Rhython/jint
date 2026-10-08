@@ -132,7 +132,8 @@ internal static class JintEnvironment
         // to the cache. Keep continuation environments separate at rental, not only at return.
         if (state is { EnvironmentMayEscape: false, IsDirectRecursive: false }
             && newTarget.IsUndefined()
-            && engine.ActiveHostContinuationRun is null)
+            && engine.ActiveHostContinuationRun is null
+            && engine.InvocationScopeInput is null)
         {
             if ((ScriptFunction) f is { _envReuse: { } envReuse } scriptFunction)
             {
@@ -185,7 +186,7 @@ internal static class JintEnvironment
         Interpreter.JintFunctionDefinition.State state)
     {
         // Only plain calls rent — see the sibling comment in NewFunctionEnvironment (construct never returns).
-        var pooled = newTarget.IsUndefined() && engine.ActiveHostContinuationRun is null
+        var pooled = newTarget.IsUndefined() && engine.ActiveHostContinuationRun is null && engine.InvocationScopeInput is null
             ? ((RecursiveEnvPool?) ((ScriptFunction) f)._envReuse)?.TryRent()
             : null;
         if (pooled is not null)

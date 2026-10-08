@@ -52,13 +52,17 @@ namespace Jint
         public Jint.Runtime.Interop.ITypeConverter TypeConverter { get; }
         public Jint.Native.JsValue Call(Jint.Native.JsValue callable, params Jint.Native.JsValue[] arguments) { }
         public Jint.Native.JsValue Call(string callableName, params Jint.Native.JsValue[] arguments) { }
+        public Jint.Native.JsValue Call(Jint.Native.JsScope scope, Jint.Native.JsValue callable, params Jint.Native.JsValue[] arguments) { }
         public Jint.Native.JsValue Call(Jint.Native.JsValue callable, Jint.Native.JsValue thisObject, Jint.Native.JsValue[] arguments) { }
+        public Jint.Native.JsValue Call(Jint.Native.JsValue callable, Jint.Native.JsScope scope, Jint.Native.JsValue thisObject, Jint.Native.JsValue[] arguments) { }
         public Jint.Native.Object.ObjectInstance Construct(Jint.Native.JsValue constructor, params Jint.Native.JsValue[] arguments) { }
         public Jint.Native.Object.ObjectInstance Construct(string constructorName, params Jint.Native.JsValue[] arguments) { }
         public void Dispose() { }
         public Jint.Native.JsValue Evaluate(in Jint.Prepared<Acornima.Ast.Script> preparedScript) { }
+        public Jint.Native.JsValue Evaluate(in Jint.Prepared<Acornima.Ast.Script> preparedScript, Jint.Native.JsScope scope) { }
         public Jint.Native.JsValue Evaluate(string code, Jint.ScriptParsingOptions parsingOptions) { }
         public Jint.Native.JsValue Evaluate(string code, string? source = null) { }
+        public Jint.Native.JsValue Evaluate(string code, Jint.Native.JsScope scope, string? source = null) { }
         public Jint.Native.JsValue Evaluate(string code, string source, Jint.ScriptParsingOptions parsingOptions) { }
         public System.Threading.Tasks.Task<Jint.Native.JsValue> EvaluateAsync(in Jint.Prepared<Acornima.Ast.Script> preparedScript, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<Jint.Native.JsValue> EvaluateAsync(string code, string? source = null, System.Threading.CancellationToken cancellationToken = default) { }
@@ -67,13 +71,16 @@ namespace Jint
         public System.Threading.Tasks.Task<TResult> EvaluateWithHostContinuationsAsync<TResult>(in Jint.Prepared<Acornima.Ast.Script> preparedScript, Jint.Runtime.Continuations.IHostContinuationScheduler scheduler, System.Func<Jint.Engine, Jint.Native.JsValue, TResult> completionConverter, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<TResult> EvaluateWithHostContinuationsAsync<TResult>(string code, Jint.Runtime.Continuations.IHostContinuationScheduler scheduler, System.Func<Jint.Engine, Jint.Native.JsValue, TResult> completionConverter, string? source = null, System.Threading.CancellationToken cancellationToken = default) { }
         public Jint.Engine Execute(in Jint.Prepared<Acornima.Ast.Script> preparedScript) { }
+        public Jint.Engine Execute(in Jint.Prepared<Acornima.Ast.Script> preparedScript, Jint.Native.JsScope scope) { }
         public Jint.Engine Execute(string code, Jint.ScriptParsingOptions parsingOptions) { }
         public Jint.Engine Execute(string code, string? source = null) { }
+        public Jint.Engine Execute(string code, Jint.Native.JsScope scope, string? source = null) { }
         public Jint.Engine Execute(string code, string source, Jint.ScriptParsingOptions parsingOptions) { }
         public System.Threading.Tasks.Task<Jint.Engine> ExecuteAsync(string code, string? source = null, System.Threading.CancellationToken cancellationToken = default) { }
         public Jint.Runtime.Continuations.HostContinuationIdentity? GetHostContinuationIdentity(System.Threading.Tasks.Task task) { }
         public Jint.Native.JsValue GetValue(string propertyName) { }
         public Jint.Native.JsValue GetValue(Jint.Native.JsValue scope, Jint.Native.JsValue property) { }
+        public Jint.Native.JsValue GetValue(string name, Jint.Native.JsScope scope) { }
         public System.Threading.Tasks.Task<Jint.Native.JsValue> ImportModuleWithHostContinuationsAsync(string specifier, Jint.Runtime.Continuations.IHostContinuationScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<TResult> ImportModuleWithHostContinuationsAsync<TResult>(string specifier, Jint.Runtime.Continuations.IHostContinuationScheduler scheduler, System.Func<Jint.Engine, Jint.Native.JsValue, TResult> completionConverter, System.Threading.CancellationToken cancellationToken = default) { }
         public Jint.Native.JsValue Invoke(Jint.Native.JsValue value, params object?[] arguments) { }
@@ -83,7 +90,9 @@ namespace Jint
         public System.Threading.Tasks.Task<Jint.Native.JsValue> InvokeAsync(string propertyName, params object?[] arguments) { }
         public System.Threading.Tasks.Task<Jint.Native.JsValue> InvokeAsync(string propertyName, System.Threading.CancellationToken cancellationToken, params object?[] arguments) { }
         public System.Threading.Tasks.Task<Jint.Native.JsValue> InvokeWithHostContinuationsAsync(Jint.Native.JsValue function, Jint.Native.JsValue thisObject, Jint.Native.JsValue[] arguments, Jint.Runtime.Continuations.IHostContinuationScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task<Jint.Native.JsValue> InvokeWithHostContinuationsAsync(Jint.Native.JsValue function, Jint.Native.JsValue thisObject, Jint.Native.JsValue[] arguments, Jint.Native.JsScope scope, Jint.Runtime.Continuations.IHostContinuationScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<TResult> InvokeWithHostContinuationsAsync<TResult>(Jint.Native.JsValue function, Jint.Native.JsValue thisObject, Jint.Native.JsValue[] arguments, Jint.Runtime.Continuations.IHostContinuationScheduler scheduler, System.Func<Jint.Engine, Jint.Native.JsValue, TResult> completionConverter, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task<TResult> InvokeWithHostContinuationsAsync<TResult>(Jint.Native.JsValue function, Jint.Native.JsValue thisObject, Jint.Native.JsValue[] arguments, Jint.Native.JsScope scope, Jint.Runtime.Continuations.IHostContinuationScheduler scheduler, System.Func<Jint.Engine, Jint.Native.JsValue, TResult> completionConverter, System.Threading.CancellationToken cancellationToken = default) { }
         public Jint.Engine SetValue(string name, Jint.Native.JsValue value) { }
         public Jint.Engine SetValue(string name, System.Delegate value) { }
         public Jint.Engine SetValue(string name, System.Type type) { }
@@ -92,11 +101,13 @@ namespace Jint
         public Jint.Engine SetValue(string name, int value) { }
         public Jint.Engine SetValue(string name, object? obj) { }
         public Jint.Engine SetValue(string name, string? value) { }
+        public Jint.Engine SetValue(string name, Jint.Native.JsValue value, Jint.Native.JsScope scope) { }
         public Jint.Engine SetValue<T>(string name, T? obj) { }
         public static Jint.Prepared<Acornima.Ast.Module> PrepareModule(string code, string? source = null, Jint.ModulePreparationOptions? options = null) { }
         public static Jint.Prepared<Acornima.Ast.Script> PrepareScript(string code, string? source = null, bool strict = false, Jint.ScriptPreparationOptions? options = null) { }
         public class AdvancedOperations
         {
+            public Jint.Native.JsScope? CurrentInvocationScope { get; }
             public object? HostDefined { get; set; }
             public string StackTrace { get; }
             public event System.EventHandler<Jint.PromiseRejectionTrackerEventArgs>? PromiseRejectionTracker;

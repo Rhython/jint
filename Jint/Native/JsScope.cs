@@ -1,4 +1,5 @@
 using Jint.Native.Object;
+using Jint.Runtime.Environments;
 
 namespace Jint.Native;
 
@@ -19,9 +20,11 @@ public sealed class JsScope
         Owner = owner;
         Parent = parent;
         GlobalObject = new ScopeObject(owner, parent);
+        DeclarationEnvironment = new GlobalScopeEnvironment(owner, this);
     }
 
     internal Engine Owner { get; }
+    internal GlobalScopeEnvironment DeclarationEnvironment { get; }
 
     /// <summary>
     /// The scope's global object, which stores its own property bindings.

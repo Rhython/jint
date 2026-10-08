@@ -128,11 +128,11 @@ internal sealed partial class JintCallExpression : JintExpression, Jint.Runtime.
 
     protected override object EvaluateInternal(EvaluationContext context)
     {
-        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
+        context.Engine.TrackHostInvocationCache(this);
 
         if (!context.Engine._stackGuard.TryEnterOnCurrentStack())
         {
-            if (context.Engine.ActiveHostContinuationRun is not null)
+            if (context.Engine.ActiveHostContinuationRun is not null || context.Engine.InvocationScopeInput is not null)
             {
                 Throw.RangeError(
                     context.Engine.Realm,
@@ -179,6 +179,7 @@ internal sealed partial class JintCallExpression : JintExpression, Jint.Runtime.
         // fall through to the Reference path where CheckCoercible / TryUnresolvableReference / TryGetCallable
         // still run.
         if (member is not null
+            && engine.InvocationScopeInput is null
             && member.IsFastCallEligible
             && !engine._resolverWatchesValueBase)
         {
@@ -280,7 +281,10 @@ internal sealed partial class JintCallExpression : JintExpression, Jint.Runtime.
             reference = calleeReference;
         }
 
-        var tailCall = tailPosition && func is ScriptFunction;
+        InvocationScopeProfile.ValidateCallable(engine, func);
+
+        var tailCall = tailPosition && func is ScriptFunction
+            && engine.InvocationScopeInput is null;
 
         // Fast-call lane. Gated on callee identity, so a re-assigned or shadowed built-in, a different
         // engine's instance, or any non-built-in callee simply misses and takes the path below.
@@ -288,6 +292,7 @@ internal sealed partial class JintCallExpression : JintExpression, Jint.Runtime.
         // are excluded because argument evaluation there must go through ExpressionCache's resume
         // buffer rather than straight into locals.
         if (_fastArgsEligible
+            && engine.InvocationScopeInput is null
             && suspendable is null
             && ReferenceEquals(func, _fastCallee)
             && _fastShape.Supported
@@ -322,7 +327,8 @@ internal sealed partial class JintCallExpression : JintExpression, Jint.Runtime.
         // still differ between two evaluations of the same node (argument evaluation there must go
         // through ExpressionCache's resume buffer rather than straight into locals), so they stay a
         // runtime test — second, because it can only exclude a site the compare already accepted.
-        if (ReferenceEquals(func, _regCallee) && suspendable is null)
+        if (ReferenceEquals(func, _regCallee) && suspendable is null
+            && engine.InvocationScopeInput is null)
         {
             return RegisterLaneCall(context, engine, Unsafe.As<ScriptFunction>(func), thisObject, referenceRecord, tailCall);
         }
@@ -376,6 +382,12 @@ internal sealed partial class JintCallExpression : JintExpression, Jint.Runtime.
                 _calleeExpression);
         }
 
+        InvocationScopeProfile.ValidateCallable(engine, func);
+        if (engine.InvocationScopeInput is not null)
+        {
+            InvocationScopeProfile.ValidateValue(engine, thisObject);
+            foreach (var argument in arguments) InvocationScopeProfile.ValidateValue(engine, argument);
+        }
         var callable = Unsafe.As<ICallable>(func);
 
         // ensure logic is in sync between Call, Construct and JintCallExpression!
@@ -445,6 +457,7 @@ internal sealed partial class JintCallExpression : JintExpression, Jint.Runtime.
             engine._referencePool.Return(referenceRecord);
         }
 
+        InvocationScopeProfile.ValidateValue(engine, result);
         return result;
     }
 
@@ -806,6 +819,7 @@ internal sealed partial class JintCallExpression : JintExpression, Jint.Runtime.
 
     private JsValue HandleEval(EvaluationContext context, JsValue func, Engine engine, Reference referenceRecord)
     {
+        InvocationScopeProfile.ValidateCallable(engine, func);
         var argList = _arguments.ArgumentListEvaluation(context, this, out var rented);
 
         if (argList.Length == 0)

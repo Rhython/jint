@@ -48,6 +48,8 @@ internal sealed class SyntheticModule : Module
         var moduleContext = new ExecutionContext(
             function: null,
             realm: _realm,
+            invocationScope: null,
+            bindingMode: GlobalBindingMode.Lexical,
             scriptOrModule: this,
             variableEnvironment: _environment,
             lexicalEnvironment: _environment,

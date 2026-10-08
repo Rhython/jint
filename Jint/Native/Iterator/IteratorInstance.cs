@@ -65,6 +65,7 @@ internal abstract class IteratorInstance : ObjectInstance
                 Done = true;
                 return false;
             }
+            InvocationScopeProfile.ValidateValue(_engine, value!);
         }
         catch
         {
@@ -223,6 +224,7 @@ internal abstract class IteratorInstance : ObjectInstance
             // This allows iterators with only 'return' method to be created (e.g., for closing)
             if (target.Get(CommonProperties.Next) is ICallable callable)
             {
+                InvocationScopeProfile.ValidateCallable(_engine, (JsValue) callable);
                 _nextMethod = callable;
             }
         }
@@ -265,9 +267,11 @@ internal abstract class IteratorInstance : ObjectInstance
                 return null!;
             }
 
+            InvocationScopeProfile.ValidateCallable(_engine, (JsValue) _nextMethod);
             var jsValue = value is not null
                 ? _nextMethod.Call(_target, [value])
                 : _nextMethod.Call(_target, Arguments.Empty);
+            InvocationScopeProfile.ValidateValue(_engine, jsValue);
             var instance = jsValue as ObjectInstance;
             if (instance is null)
             {

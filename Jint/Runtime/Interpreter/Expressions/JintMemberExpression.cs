@@ -23,6 +23,8 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
         _cachedProtoReceiver = null;
         _cachedProtoHolder = null;
         _cachedProtoDescriptor = null;
+        _cachedStringProtoHolder = null;
+        _cachedStringProtoDescriptor = null;
         _cachedWrapper = null;
         _cachedWrapperDescriptor = null;
     }
@@ -445,10 +447,18 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
     /// </summary>
     public override JsValue GetValue(EvaluationContext context)
     {
-        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
+        var value = GetValueCore(context);
+        InvocationScopeProfile.ValidateValue(context.Engine, value);
+        return value;
+    }
+
+    private JsValue GetValueCore(EvaluationContext context)
+    {
+        context.Engine.TrackHostInvocationCache(this);
         // Fast path for common property reads (e.g. obj.prop) where we can avoid creating and resolving a Reference.
         var engine = context.Engine;
         if (_propertyExpression is null
+            && engine.InvocationScopeInput is null
             && _determinedProperty is JsString determinedProperty
             && !_memberExpression.Optional
             && !_objectExpressionCanShortCircuit
@@ -555,7 +565,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
                         && baseObject._propertiesVersion == _cachedReadVersion
                         && _cachedReadDescriptor is not null)
                     {
-                        return ObjectInstance.UnwrapJsValue(_cachedReadDescriptor, baseObject);
+                        return ObjectInstance.UnwrapJsValue(_cachedReadDescriptor, baseObject, baseObject.Engine);
                     }
 
                     var ownDescriptor = baseObject.GetOwnProperty(determinedProperty);
@@ -565,7 +575,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
                         _cachedReadVersion = baseObject._propertiesVersion;
                         _cachedReadDescriptor = ownDescriptor;
 
-                        return ObjectInstance.UnwrapJsValue(ownDescriptor, baseObject);
+                        return ObjectInstance.UnwrapJsValue(ownDescriptor, baseObject, baseObject.Engine);
                     }
 
                     // GetOwnProperty already proved the own-property miss for this receiver.
@@ -605,6 +615,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
         // CheckCoercible and TryPropertyReference. So only a resolver watching non-nullish bases has to
         // disarm this lane.
         if (_computedReadEligible
+            && engine.InvocationScopeInput is null
             && !engine._resolverWatchesValueBase
             && engine.ExecutionContext.Suspendable is null)
         {
@@ -762,7 +773,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
     /// </summary>
     internal JsValue GetCalleeForCall(EvaluationContext context, out JsValue thisObject)
     {
-        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
+        context.Engine.TrackHostInvocationCache(this);
         var determinedProperty = (JsString) _determinedProperty!;
 
         var baseValue = _objectExpression.GetValue(context);
@@ -835,7 +846,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
                     && baseObject._propertiesVersion == _cachedReadVersion
                     && _cachedReadDescriptor is not null)
                 {
-                    return ObjectInstance.UnwrapJsValue(_cachedReadDescriptor, baseObject);
+                    return ObjectInstance.UnwrapJsValue(_cachedReadDescriptor, baseObject, baseObject.Engine);
                 }
 
                 var ownDescriptor = baseObject.GetOwnProperty(determinedProperty);
@@ -844,7 +855,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
                     _cachedReadObject = baseObject;
                     _cachedReadVersion = baseObject._propertiesVersion;
                     _cachedReadDescriptor = ownDescriptor;
-                    return ObjectInstance.UnwrapJsValue(ownDescriptor, baseObject);
+                    return ObjectInstance.UnwrapJsValue(ownDescriptor, baseObject, baseObject.Engine);
                 }
 
                 // GetOwnProperty already proved the own-property miss for this receiver.
@@ -877,7 +888,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
             if (ReferenceEquals(stringPrototype, _cachedStringProtoHolder)
                 && stringPrototype._propertiesVersion == _cachedStringProtoHolderVersion)
             {
-                return ObjectInstance.UnwrapJsValue(_cachedStringProtoDescriptor!, jsString);
+                return ObjectInstance.UnwrapJsValue(_cachedStringProtoDescriptor!, jsString, context.Engine);
             }
 
             var descriptor = stringPrototype.GetOwnProperty(determinedProperty);
@@ -887,7 +898,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
                 _cachedStringProtoHolder = stringPrototype;
                 _cachedStringProtoHolderVersion = stringPrototype._propertiesVersion;
                 _cachedStringProtoDescriptor = descriptor;
-                return ObjectInstance.UnwrapJsValue(descriptor, jsString);
+                return ObjectInstance.UnwrapJsValue(descriptor, jsString, context.Engine);
             }
         }
 
@@ -960,7 +971,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
                 // The probe that proves the own property exists *is* the read: the descriptor no longer has to
                 // be materialized a second time inside Get (ObjectInstance.Get's fast path needs PlainObject,
                 // which such an object cannot claim because it stores nothing in _properties).
-                var ownValue = ObjectInstance.UnwrapJsValue(ownDescriptor, baseObject);
+                var ownValue = ObjectInstance.UnwrapJsValue(ownDescriptor, baseObject, baseObject.Engine);
                 if (HostContractVerification.Enabled)
                 {
                     AssertOrdinaryGetAgrees(baseObject, property, ownValue);
@@ -981,7 +992,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
         if (ReferenceEquals(baseObject, _cachedWrapper)
             && baseObject._propertiesVersion == _cachedWrapperVersion)
         {
-            return ObjectInstance.UnwrapJsValue(_cachedWrapperDescriptor!, baseObject);
+            return ObjectInstance.UnwrapJsValue(_cachedWrapperDescriptor!, baseObject, baseObject.Engine);
         }
 
         if (baseObject is ObjectWrapper wrapper)
@@ -992,7 +1003,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
                 _cachedWrapper = wrapper;
                 _cachedWrapperVersion = wrapper._propertiesVersion;
                 _cachedWrapperDescriptor = descriptor;
-                return ObjectInstance.UnwrapJsValue(descriptor, wrapper);
+                return ObjectInstance.UnwrapJsValue(descriptor, wrapper, wrapper.Engine);
             }
         }
 
@@ -1075,7 +1086,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
             && ReferenceEquals(baseObject.GetPrototypeOf(), holder)
             && holder._propertiesVersion == _cachedProtoHolderVersion)
         {
-            value = ObjectInstance.UnwrapJsValue(_cachedProtoDescriptor!, baseObject);
+            value = ObjectInstance.UnwrapJsValue(_cachedProtoDescriptor!, baseObject, baseObject.Engine);
             return true;
         }
 
@@ -1108,7 +1119,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
                     _cachedProtoHolder = proto;
                     _cachedProtoHolderVersion = proto._propertiesVersion;
                     _cachedProtoDescriptor = descriptor;
-                    return ObjectInstance.UnwrapJsValue(descriptor, baseObject);
+                    return ObjectInstance.UnwrapJsValue(descriptor, baseObject, baseObject.Engine);
                 }
             }
         }
@@ -1208,7 +1219,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
     /// </summary>
     internal bool TryAssignFast(EvaluationContext context, JintExpression right, out JsValue result)
     {
-        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
+        context.Engine.TrackHostInvocationCache(this);
         var engine = context.Engine;
 
         // Same eligibility as GetValue's primary fast path, minus its custom-resolver gate, plus the
@@ -1223,6 +1234,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
         // nullish base is not an ObjectInstance so it flows to the PutValue fallback and throws there exactly
         // as the slow path would.
         if (_propertyExpression is not null
+            || engine.InvocationScopeInput is not null
             || _determinedProperty is not JsString determinedProperty
             || _memberExpression.Optional
             || _objectExpressionCanShortCircuit

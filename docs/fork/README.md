@@ -12,6 +12,12 @@
 - 调整运行时与测试目标框架；没有更改 Acornima → Interpreter → Runtime → Interop 的基本分层。
 - 保留模块恢复、失败缓存、调度器故障与资源清理的回归测试，及 NativeAOT smoke 项目。
 
+## 动态 Scope 与共享执行
+
+一个 Engine 的 owner 线程串行执行片段，同一个函数实例可供多个 run 同时挂起并交错恢复。每个 run 可带自己的 `JsScope`：顶层属性写入 child，parent 保持不变；`SealObject` 拒绝直接修改共享对象。真实词法捕获和未 seal 的嵌套对象仍按引用共享，写入由调用方协调。
+
+这套保护面向可信宿主防误用。Scope、parent 和对象都必须属于同一 Engine，不支持跨线程同时执行 JS，也不支持活对象跨 Engine 使用。用法与限制见 [动态 Scope 说明](scopes/README.md)。
+
 ## 目标框架
 
 | 项目 | 当前目标 |

@@ -194,7 +194,7 @@ public sealed class ShadowRealm : ObjectInstance
 
         // If runningContext is not already suspended, suspend runningContext.
 
-        var evalContext = new ExecutionContext(null, lexEnv, varEnv, null, evalRealm, null, parserOptions: preparedScript.ParserOptions, strict: strictEval);
+        var evalContext = new ExecutionContext(null, lexEnv, varEnv, null, evalRealm, invocationScope: null, bindingMode: GlobalBindingMode.Lexical, generator: null, parserOptions: preparedScript.ParserOptions, strict: strictEval);
         _engine.EnterExecutionContext(in evalContext);
 
         Completion result;

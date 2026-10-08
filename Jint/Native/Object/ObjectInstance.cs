@@ -962,7 +962,9 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
                     // Checked read rather than the raw slot: this is the semi-hot generic lane (computed
                     // keys, Reflect.get, with, proxy-forwarded reads) and it serves every shaped object, so
                     // it carries the lazy-slot check unconditionally instead of being duplicated per flag.
-                    return jo.GetSlotForRead(slot);
+                    var shapedValue = jo.GetSlotForRead(slot);
+                    InvocationScopeProfile.ValidateValue(_engine, shapedValue);
+                    return shapedValue;
                 }
 
                 return GetFromPrototypeChain(Prototype, property, receiver);
@@ -970,7 +972,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
 
             if (_properties?.TryGetValue(property.ToString(), out var ownDesc) == true)
             {
-                return UnwrapJsValue(ownDesc, receiver);
+                return UnwrapJsValue(ownDesc, receiver, _engine);
             }
 
             return GetFromPrototypeChain(Prototype, property, receiver);
@@ -993,6 +995,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
                     AssertOwnValueAgreesWithDescriptor(this, property, receiver, answered: true, ownValue);
                 }
 
+                InvocationScopeProfile.ValidateValue(_engine, ownValue);
                 return ownValue;
             }
 
@@ -1007,7 +1010,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
         var desc = GetOwnProperty(property);
         if (desc != PropertyDescriptor.Undefined)
         {
-            return UnwrapJsValue(desc, receiver);
+            return UnwrapJsValue(desc, receiver, _engine);
         }
 
         return GetFromPrototypeChain(Prototype, property, receiver);
@@ -1040,6 +1043,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
     {
         while (link is not null)
         {
+            InvocationScopeProfile.ValidateValue(_engine, link);
             if ((link._type & (InternalTypes.ExoticGet | InternalTypes.OwnValueHook)) != InternalTypes.Empty)
             {
                 _engine._stackGuard.EnsureNativeStackHeadroom();
@@ -1049,7 +1053,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
             var descriptor = link.GetOwnProperty(property);
             if (!ReferenceEquals(descriptor, PropertyDescriptor.Undefined))
             {
-                return UnwrapJsValue(descriptor, receiver);
+                return UnwrapJsValue(descriptor, receiver, _engine);
             }
 
             link = link.Prototype;
@@ -1158,10 +1162,10 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal JsValue UnwrapJsValue(PropertyDescriptor desc)
     {
-        return UnwrapJsValue(desc, this);
+        return UnwrapJsValue(desc, this, _engine);
     }
 
-    internal static JsValue UnwrapJsValue(PropertyDescriptor desc, JsValue thisObject)
+    internal static JsValue UnwrapJsValue(PropertyDescriptor desc, JsValue thisObject, Engine? consumer = null)
     {
         var value = (desc._flags & PropertyFlag.CustomJsValue) != PropertyFlag.None
             ? desc.CustomValue
@@ -1170,17 +1174,20 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
         // IsDataDescriptor inlined
         if ((desc._flags & (PropertyFlag.WritableSet | PropertyFlag.Writable)) != PropertyFlag.None || value is not null)
         {
-            return value ?? Undefined;
+            var result = value ?? Undefined;
+            consumer ??= (thisObject as ObjectInstance)?._engine;
+            if (consumer is not null) InvocationScopeProfile.ValidateValue(consumer, result);
+            return result;
         }
 
-        return UnwrapFromGetter(desc, thisObject);
+        return UnwrapFromGetter(desc, thisObject, consumer);
     }
 
     /// <summary>
     /// A rarer case.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static JsValue UnwrapFromGetter(PropertyDescriptor desc, JsValue thisObject)
+    private static JsValue UnwrapFromGetter(PropertyDescriptor desc, JsValue thisObject, Engine? consumer)
     {
         var getter = desc.Get ?? Undefined;
         if (getter.IsUndefined())
@@ -1194,7 +1201,15 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
         }
 
         var callable = (ICallable) getter;
-        return ((ObjectInstance) getter)._engine.Call(callable, thisObject, Arguments.Empty, null);
+        consumer ??= thisObject is ObjectInstance receiver ? receiver._engine : ((ObjectInstance) getter)._engine;
+        if (consumer.InvocationScopeInput is null)
+        {
+            // Legacy accessor calls retain their creator-engine routing. Scoped reads use
+            // the actual receiver/primitive read consumer for admission before any body.
+            consumer = ((ObjectInstance) getter)._engine;
+        }
+        InvocationScopeProfile.ValidateCallable(consumer, getter);
+        return consumer.Call(callable, thisObject, Arguments.Empty, null);
     }
 
     /// <summary>
@@ -1853,6 +1868,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
         }
 
         (receiver as ObjectInstance)?.ThrowIfObjectSealed();
+
         if ((_type & (InternalTypes.PlainObject | InternalTypes.BuiltinShapeMode)) == InternalTypes.PlainObject && _initialized && ReferenceEquals(this, receiver) && property.IsString())
         {
             var key = (Key) property.ToString();
