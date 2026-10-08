@@ -412,6 +412,9 @@ internal abstract class ArrayOperations : IEnumerable<JsValue>
 
         public override void Set(ulong index, JsValue value, bool updateLength = false, bool throwOnError = true)
         {
+            // Operations can outlive a coercion/comparator that seals their target. Never
+            // treat selection of the direct array lane as a lasting write permission.
+            _target.ThrowIfObjectSealed();
             // This receiver was chosen because CanUseFastAccess held, which means every element it owns
             // carries the default (writable) descriptor — defining a non-default one raises
             // NonDefaultDataDescriptorUsage and routes the array to ObjectOperations instead. So the only

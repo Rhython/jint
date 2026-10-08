@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Jint.Native.Object;
@@ -40,6 +40,7 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void SetLengthValue(JsNumber value)
     {
+        ThrowIfObjectSealed();
         if (_lengthDescriptor is not null)
         {
             _lengthDescriptor.Value = value;
@@ -176,6 +177,13 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
 
     public sealed override bool DefineOwnProperty(JsValue property, PropertyDescriptor desc)
     {
+        // The fork guard validates no-op definitions against the existing descriptor before
+        // rejecting a change. Do this before touching array length or representation state.
+        if (IsForkSealed && !CommonProperties.Length.Equals(property))
+        {
+            return base.DefineOwnProperty(property, desc);
+        }
+
         if (CommonProperties.Length.Equals(property))
         {
             return DefineLength(desc);
@@ -208,10 +216,16 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
             Throw.RangeError(_engine.Realm);
         }
 
+        newLenDesc.Value = newLen;
+        if (IsForkSealed)
+        {
+            // Length descriptors compare after ArraySetLength normalization, including no-op
+            // definitions such as { value: "2" } for an array whose length is already 2.
+            return base.DefineOwnProperty(CommonProperties.Length, newLenDesc);
+        }
+
         var oldLenDesc = GetLengthDescriptor();
         var oldLen = (uint) TypeConverter.ToNumber(oldLenDesc!.Value);
-
-        newLenDesc.Value = newLen;
         if (newLen >= oldLen)
         {
             return base.DefineOwnProperty(CommonProperties.Length, newLenDesc);
@@ -698,6 +712,11 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
 
     public sealed override bool Set(JsValue property, JsValue value, JsValue receiver)
     {
+        if (receiver is ObjectInstance receiverObject)
+        {
+            receiverObject.ThrowIfObjectSealed();
+        }
+
         var isSafeSelfTarget = IsSafeSelfTarget(receiver);
         if (isSafeSelfTarget && CanUseFastAccess)
         {
@@ -792,6 +811,7 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
 
     protected internal sealed override void SetOwnProperty(JsValue property, PropertyDescriptor desc)
     {
+        ThrowIfObjectSealed();
         var isArrayIndex = IsArrayIndex(property, out var index);
         TrackChanges(property, desc, isArrayIndex);
         if (isArrayIndex)
@@ -840,6 +860,10 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
 
         if (CommonProperties.Length.Equals(property))
         {
+            if (HasLength)
+            {
+                ThrowIfObjectSealed();
+            }
             _lengthDescriptor = null;
             _lengthValue = null;
         }
@@ -889,6 +913,7 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void SetIndexValue(uint index, JsValue? value, bool updateLength)
     {
+        ThrowIfObjectSealed();
         if (updateLength)
         {
             EnsureCorrectLength(index);
@@ -960,6 +985,10 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
 
     private bool Delete(uint index, bool unwrapFromNonDataDescriptor, out JsValue? deletedValue)
     {
+        if (HasOwnIndexProperty(index))
+        {
+            ThrowIfObjectSealed();
+        }
         TryGetDescriptor(index, createIfMissing: false, out var desc);
 
         // check fast path
@@ -999,6 +1028,10 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
 
     internal bool DeleteAt(uint index)
     {
+        if (HasOwnIndexProperty(index))
+        {
+            ThrowIfObjectSealed();
+        }
         var temp = _dense;
         if (temp != null)
         {
@@ -1131,6 +1164,7 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
         var temp = _dense;
         if (temp is not null && index < (uint) temp.Length && temp[index] is not null)
         {
+            ThrowIfObjectSealed();
             // A non-writable element descriptor can coexist with the dense backing when descriptors have
             // been materialized (GetOwnProperties / for-in lazily populate _sparse alongside _dense) and
             // one is then turned read-only in place. Bail to the full Set/PutValue path so writability is
@@ -1162,6 +1196,7 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
     /// </summary>
     internal bool TryAppendDense(uint index, JsValue value)
     {
+        ThrowIfObjectSealed();
         var temp = _dense;
         if (temp is null || !Extensible || !LengthIsWritable)
         {
@@ -1253,6 +1288,7 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void WriteArrayValue(uint index, PropertyDescriptor descriptor)
     {
+        ThrowIfObjectSealed();
         var temp = _dense;
         if (temp != null && descriptor.IsDefaultArrayValueDescriptor())
         {
@@ -1274,6 +1310,7 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void WriteArrayValue(uint index, JsValue? value)
     {
+        ThrowIfObjectSealed();
         var temp = _dense;
         if (temp != null)
         {
@@ -1394,6 +1431,8 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
             return true;
         }
 
+        ThrowIfObjectSealed();
+
         var dense = _dense;
         if (dense is null || !CanUseFastAccess)
         {
@@ -1456,6 +1495,7 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
         var end = System.Math.Min(startIndex + count, (uint) dense.Length);
         if (startIndex < end)
         {
+            ThrowIfObjectSealed();
             System.Array.Clear(dense, (int) startIndex, (int) (end - startIndex));
         }
     }
@@ -1557,6 +1597,7 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
     /// </summary>
     public void Push(JsValue value)
     {
+        ThrowIfObjectSealed();
         var initialLength = GetLength();
         var newLength = initialLength + 1;
 
@@ -1599,6 +1640,7 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
     /// </summary>
     internal uint Push(ReadOnlySpan<JsValue> values)
     {
+        ThrowIfObjectSealed();
         var initialLength = GetLength();
         var newLength = initialLength + values.Length;
 
@@ -1941,6 +1983,7 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
                     source.TryGetValue(i, out sourceValue);
                 }
 
+                ThrowIfObjectSealed();
                 dense[targetStartIndex + j] = sourceValue;
             }
         }

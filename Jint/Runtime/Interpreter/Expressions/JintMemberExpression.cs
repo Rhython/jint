@@ -1243,6 +1243,7 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
         if (baseValue.IsObject())
         {
             var baseObject = baseValue.AsObjectNoTypeCheck();
+            baseObject.ThrowIfObjectSealed();
             if ((baseObject._type & InternalTypes.ShapeMode) != InternalTypes.Empty)
             {
                 // Shape-keyed write: shape-mode properties are always writable data, so a slot match is

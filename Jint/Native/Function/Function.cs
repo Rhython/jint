@@ -331,6 +331,7 @@ public abstract partial class Function : ObjectInstance, ICallable
 
     protected internal override void SetOwnProperty(JsValue property, PropertyDescriptor desc)
     {
+        ThrowIfObjectSealed();
         if (CommonProperties.Prototype.Equals(property))
         {
             _prototypeDescriptor = desc;
@@ -363,6 +364,14 @@ public abstract partial class Function : ObjectInstance, ICallable
 
     public override void RemoveOwnProperty(JsValue property)
     {
+        if (IsForkSealed)
+        {
+            if (!HasOwnProperty(property))
+            {
+                return;
+            }
+            ThrowIfObjectSealed();
+        }
         if (CommonProperties.Prototype.Equals(property))
         {
             _prototypeDescriptor = null;
@@ -419,6 +428,7 @@ public abstract partial class Function : ObjectInstance, ICallable
             name = PrefixName(prefix!, name, _engine._evaluationContext);
         }
 
+        ThrowIfObjectSealed();
         _nameDescriptor = new PropertyDescriptor(name, PropertyFlag.Configurable);
     }
 

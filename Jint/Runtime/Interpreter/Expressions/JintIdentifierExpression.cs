@@ -606,6 +606,7 @@ internal readonly struct CachedGlobalWrite
             && environment._lexicalMutations == _lexicalVersion
             && descriptor.Writable)
         {
+            environment._global.ThrowIfObjectSealed();
             descriptor._value = value;
             return;
         }

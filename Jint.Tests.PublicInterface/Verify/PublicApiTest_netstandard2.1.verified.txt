@@ -107,15 +107,18 @@ namespace Jint
             public Jint.Runtime.Continuations.HostContinuationFunction CreateHostContinuationFunction<TRequest, TResult>(string name, System.Func<Jint.Native.JsValue, Jint.Native.JsValue[], TRequest> requestSnapshot, System.Func<TRequest, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> operation, System.Func<Jint.Engine, TResult, Jint.Native.JsValue> resultConverter, int length = 0) { }
             public Jint.Native.Object.ObjectInstance CreateProxy(Jint.Native.Object.ObjectInstance target, Jint.Runtime.Interop.ProxyHandler handler) { }
             public Jint.Runtime.Interop.RevocableProxy CreateRevocableProxy(Jint.Native.Object.ObjectInstance target, Jint.Runtime.Interop.ProxyHandler handler) { }
+            public Jint.Native.JsScope CreateScope(Jint.Native.Object.ObjectInstance? parent = null) { }
             public void DiscardInterpreterCaches() { }
             public Jint.InteropConversionDiagnostics GetInteropConversionDiagnostics() { }
             public Jint.ObjectRepresentation GetObjectRepresentation(Jint.Native.Object.ObjectInstance value) { }
             public Jint.Native.Object.PropertyAccessSemantics GetPropertyAccessSemantics(Jint.Native.Object.ObjectInstance value) { }
             public bool HasSharedShape(Jint.Native.Object.ObjectInstance value) { }
+            public bool IsObjectSealed(Jint.Native.Object.ObjectInstance target) { }
             public void ProcessTasks() { }
             public Jint.Native.Promise.ManualPromise RegisterPromise() { }
             public void ResetCallStack() { }
             public void RestoreGlobalSnapshot(Jint.GlobalSnapshot snapshot) { }
+            public Jint.Native.Object.ObjectInstance SealObject(Jint.Native.Object.ObjectInstance target) { }
             public void WithRestoredGlobals(Jint.GlobalSnapshot snapshot, System.Action action) { }
         }
         public class ConstraintOperations
@@ -772,6 +775,12 @@ namespace Jint.Native
         public override Jint.Runtime.Descriptors.PropertyDescriptor GetOwnProperty(Jint.Native.JsValue property) { }
         public override System.Collections.Generic.List<Jint.Native.JsValue> GetOwnPropertyKeys(Jint.Runtime.Types types = 72) { }
         protected override void SetOwnProperty(Jint.Native.JsValue property, Jint.Runtime.Descriptors.PropertyDescriptor desc) { }
+    }
+    public sealed class JsScope
+    {
+        public Jint.Native.Object.ObjectInstance GlobalObject { get; }
+        public object? HostState { get; set; }
+        public Jint.Native.Object.ObjectInstance? Parent { get; }
     }
     public sealed class JsSet : Jint.Native.Object.ObjectInstance, System.Collections.Generic.IEnumerable<Jint.Native.JsValue>, System.Collections.IEnumerable
     {

@@ -257,6 +257,7 @@ internal sealed class JintUpdateExpression : JintExpression
                     newValue = AddChange(current);
                 }
 
+                _leftIdentifier._cachedGlobalEnv!._global.ThrowIfObjectSealed();
                 descriptor._value = newValue;
 
                 return _prefix ? newValue : current;

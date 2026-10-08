@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -754,6 +754,11 @@ public class JsString : JsValue, IEquatable<JsString>, IEquatable<string>
         // not covered and cannot be: appends happen on the engine's thread during an operation, and the
         // builder is not safe to read while one is in progress.
         private StringBuilder? _stringBuilder;
+        private bool _immutable;
+
+        // A fork-sealed own data property can expose this carrier through an alias. Preserve
+        // its identity and text, but make every later append produce a different value.
+        internal void MakeImmutable() => _immutable = true;
 
         internal ConcatenatedString(string value, int capacity = 0)
             : base(value, InternalTypes.String | InternalTypes.RequiresCloning)
@@ -785,6 +790,11 @@ public class JsString : JsValue, IEquatable<JsString>, IEquatable<string>
 
         internal override JsString Append(Realm realm, string value)
         {
+            if (_immutable)
+            {
+                return base.Append(realm, value);
+            }
+
             if (_stringBuilder == null)
             {
                 ThrowIfLengthExceeded(realm, (long) _value.Length + value.Length);
