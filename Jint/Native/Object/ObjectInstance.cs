@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
@@ -189,6 +189,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
 
     internal void SetProperties(PropertyDictionary? properties)
     {
+        ThrowIfObjectSealed();
         if (properties != null)
         {
             properties.CheckExistingKeys = true;
@@ -204,6 +205,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
 
     internal void SetSymbols(SymbolDictionary? symbols)
     {
+        ThrowIfObjectSealed();
         _symbols = symbols;
     }
 
@@ -285,6 +287,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void SetProperty(Key property, PropertyDescriptor value)
     {
+        ThrowIfObjectSealed();
         // A raw store must apply on top of the initialized state: on a lazily-initialized host the
         // pending Initialize() would otherwise replace the property bag and silently drop this write.
         EnsureInitialized();
@@ -321,6 +324,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void SetPropertyUnlikely(JsValue property, PropertyDescriptor value)
     {
+        ThrowIfObjectSealed();
         var propertyKey = TypeConverter.ToPropertyKey(property);
         if (!property.IsSymbol())
         {
@@ -338,6 +342,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
 
     internal void ClearProperties()
     {
+        ThrowIfObjectSealed();
         if (this is JsObject jo)
         {
             jo.ClearShape();
@@ -761,9 +766,25 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
 
     public virtual void RemoveOwnProperty(JsValue property)
     {
+        if (IsForkSealed)
+        {
+            if (!HasOwnProperty(property))
+            {
+                return;
+            }
+            ThrowIfObjectSealed();
+        }
         EnsureInitialized();
 
         var key = TypeConverter.ToPropertyKey(property);
+        if (IsForkSealed)
+        {
+            if (!HasOwnProperty(key))
+            {
+                return;
+            }
+            ThrowIfObjectSealed();
+        }
         if (!key.IsSymbol())
         {
             var name = TypeConverter.ToString(key);
@@ -1689,6 +1710,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
 
     protected internal virtual void SetOwnProperty(JsValue property, PropertyDescriptor desc)
     {
+        ThrowIfObjectSealed();
         EnsureInitialized();
         if ((_type & InternalTypes.BuiltinShapeMode) != InternalTypes.Empty && property is JsString jsString)
         {
@@ -1721,6 +1743,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
     /// </summary>
     internal bool TryHybridAddToShapedHost(Key name, PropertyDescriptor value)
     {
+        ThrowIfObjectSealed();
         var s = name.Name;
         if (s.Length > 0 && char.IsDigit(s[0]))
         {
@@ -1812,6 +1835,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Set(JsValue property, JsValue value)
     {
+        ThrowIfObjectSealed();
         if ((_type & (InternalTypes.PlainObject | InternalTypes.BuiltinShapeMode)) == InternalTypes.PlainObject && _initialized && property is JsString jsString)
         {
             if ((_type & InternalTypes.ShapeMode) != InternalTypes.Empty)
@@ -1843,6 +1867,15 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
     /// </summary>
     public override bool Set(JsValue property, JsValue value, JsValue receiver)
     {
+        // A scope is the storage owner even when [[Set]] was entered through an inherited
+        // holder (for example Reflect.set(parent, key, value, scope)). Its write protocol
+        // must run before an inherited non-writable data property or setter is consulted.
+        if (receiver is ScopeObject scope && !ReferenceEquals(this, receiver))
+        {
+            return scope.Set(property, value, receiver);
+        }
+
+        (receiver as ObjectInstance)?.ThrowIfObjectSealed();
         if ((_type & (InternalTypes.PlainObject | InternalTypes.BuiltinShapeMode)) == InternalTypes.PlainObject && _initialized && ReferenceEquals(this, receiver) && property.IsString())
         {
             var key = (Key) property.ToString();
@@ -1932,8 +1965,9 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
     /// <summary>
     /// https://tc39.es/ecma262/#sec-ordinarysetwithowndescriptor
     /// </summary>
-    private bool OrdinarySetWithOwnDescriptor(JsValue property, JsValue value, JsValue receiver, PropertyDescriptor ownDesc)
+    internal bool OrdinarySetWithOwnDescriptor(JsValue property, JsValue value, JsValue receiver, PropertyDescriptor ownDesc)
     {
+        (receiver as ObjectInstance)?.ThrowIfObjectSealed();
         if (ownDesc == PropertyDescriptor.Undefined)
         {
             var parent = GetPrototypeOf();
@@ -1971,7 +2005,11 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
                 }
 
                 var valueDesc = new PropertyDescriptor(value, PropertyFlag.None);
-                return oi.DefineOwnProperty(property, valueDesc);
+                var succeeded = oi.DefineOwnProperty(property, valueDesc);
+                // Array length conversion can seal the receiver and normalize this Set into
+                // a no-op Define. It is still an assignment attempt, even for the same value.
+                oi.ThrowIfObjectSealed();
+                return succeeded;
             }
             else
             {
@@ -2145,6 +2183,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
             return true;
         }
 
+        ThrowIfObjectSealed();
         if (desc.Configurable)
         {
             RemoveOwnProperty(property);
@@ -2169,6 +2208,14 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
     /// </summary>
     public virtual bool DefineOwnProperty(JsValue property, PropertyDescriptor desc)
     {
+        if (IsForkSealed)
+        {
+            if (IsNoOpDescriptor(GetOwnProperty(property), desc))
+            {
+                return true;
+            }
+            ThrowIfObjectSealed();
+        }
         // Defining a string property can change attributes / install an accessor / mutate the current
         // descriptor in place (ValidateAndApplyPropertyDescriptor), none of which shape mode represents.
         // Deopt before reading current so it is a real dictionary descriptor. Symbol defines are
@@ -2179,6 +2226,15 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
         }
 
         var current = GetOwnProperty(property);
+        // Public host keys can coerce through script and seal this object during the lookup.
+        if (IsForkSealed)
+        {
+            if (IsNoOpDescriptor(current, desc))
+            {
+                return true;
+            }
+            ThrowIfObjectSealed();
+        }
 
         if (current == desc)
         {
@@ -2795,6 +2851,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
             return true;
         }
 
+        ThrowIfObjectSealed();
         if (!Extensible)
         {
             return false;
@@ -2867,6 +2924,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool CreateDataProperty(JsValue p, JsValue v)
     {
+        ThrowIfObjectSealed();
         // Fast path for an ordinary, extensible object gaining a brand-new string-keyed data property.
         // The generic DefineOwnProperty → ValidateAndApplyPropertyDescriptor route allocates a transient
         // descriptor here and then a second, identical one to actually store (ValidateAndApply re-creates

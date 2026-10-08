@@ -94,6 +94,13 @@ internal sealed class IteratorResult : ObjectInstance
 
     public override bool Set(JsValue property, JsValue value, JsValue receiver)
     {
+        // Inline value/done storage belongs to this result, never to a distinct scope
+        // receiving Reflect.set. Apply that scope's overlay protocol before touching it.
+        if (receiver is ScopeObject scope)
+        {
+            return scope.Set(property, value, receiver);
+        }
+
         if (CommonProperties.Value.Equals(property))
         {
             if (_valueDesc is not null)

@@ -34,7 +34,8 @@ public partial class ObjectInstance
     /// <para>
     /// No inherited setter is invoked, and no <c>[[DefineOwnProperty]]</c> validation runs — extensibility,
     /// the configurable/writable flags of an existing property, and the data/accessor compatibility rules
-    /// are all ignored, and no <c>TypeError</c> can be raised. That is what "fast" means here.
+    /// are all ignored. The fork's <see cref="Engine.AdvancedOperations.SealObject"/> protection
+    /// still applies and throws <c>TypeError</c> for a protected receiver.
     /// </para>
     /// <para>
     /// Storing a raw <see cref="PropertyDescriptor"/> is a dictionary-mode operation, so a shape-mode
@@ -64,7 +65,8 @@ public partial class ObjectInstance
     /// <para>
     /// No inherited setter is invoked, and no <c>[[DefineOwnProperty]]</c> validation runs — extensibility,
     /// the configurable/writable flags of an existing property, and the data/accessor compatibility rules
-    /// are all ignored, and no <c>TypeError</c> can be raised. That is what "fast" means here.
+    /// are all ignored. The fork's <see cref="Engine.AdvancedOperations.SealObject"/> protection
+    /// still applies and throws <c>TypeError</c> for a protected receiver.
     /// </para>
     /// <para>
     /// Storing a raw <see cref="PropertyDescriptor"/> under a string key is a dictionary-mode operation, so a
@@ -94,7 +96,8 @@ public partial class ObjectInstance
     /// <para>
     /// No inherited setter is invoked, and no <c>[[DefineOwnProperty]]</c> validation runs — extensibility,
     /// the configurable/writable flags of an existing property, and the data/accessor compatibility rules
-    /// are all ignored, and no <c>TypeError</c> can be raised. That is what "fast" means here.
+    /// are all ignored. The fork's <see cref="Engine.AdvancedOperations.SealObject"/> protection
+    /// still applies and throws <c>TypeError</c> for a protected receiver.
     /// </para>
     /// <para>
     /// It stores a raw <see cref="PropertyDescriptor"/>, which is a dictionary-mode operation, so a shape-mode

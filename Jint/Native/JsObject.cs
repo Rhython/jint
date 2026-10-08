@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 using Jint.Native.Object;
 using Jint.Runtime;
 
@@ -49,6 +49,7 @@ public sealed partial class JsObject : ObjectInstance
     /// </summary>
     internal void InitShape(Shape shape)
     {
+        ThrowIfObjectSealed();
         _shape = shape;
         var slotCount = shape.SlotCount;
         if (slotCount > InlineCapacity)
@@ -75,6 +76,7 @@ public sealed partial class JsObject : ObjectInstance
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void SetSlot(int slot, JsValue value)
     {
+        ThrowIfObjectSealed();
         if (slot < InlineCapacity)
         {
             _inline[slot] = value;
@@ -138,6 +140,7 @@ public sealed partial class JsObject : ObjectInstance
     /// </summary>
     internal void StartShapeBuilding(Shape emptyRoot)
     {
+        ThrowIfObjectSealed();
         _shape = emptyRoot;
         _type |= InternalTypes.ShapeMode | InternalTypes.ShapeBuilding;
         unchecked { _propertiesVersion++; }
@@ -160,6 +163,7 @@ public sealed partial class JsObject : ObjectInstance
     /// </summary>
     internal bool TryShapeAdd(in Key key, JsValue value, out bool created)
     {
+        ThrowIfObjectSealed();
         var shape = _shape!;
         if (shape.SlotCount >= Shape.MaxShapeProperties || shape.TransitionCount >= Shape.MaxFanout)
         {
@@ -207,6 +211,7 @@ public sealed partial class JsObject : ObjectInstance
     /// </summary>
     internal bool TryAdoptShapeFrom(JsObject source)
     {
+        ThrowIfObjectSealed();
         // Target (this) must be a fresh, empty shape-building object with no symbols yet. ShapeBuilding
         // implies a non-null _shape, so the SlotCount read is safe once that flag is confirmed set.
         if ((_type & InternalTypes.ShapeBuilding) == InternalTypes.Empty

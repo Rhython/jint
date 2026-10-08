@@ -292,6 +292,10 @@ public sealed partial class ArrayPrototype : ArrayInstance
             && final <= (ulong) dense.Length
             && final <= fast.GetLongLength())
         {
+            if (k < final)
+            {
+                fast.ThrowIfObjectSealed();
+            }
             dense.AsSpan((int) k, (int) (final - k)).Fill(value);
             return o;
         }
@@ -358,6 +362,7 @@ public sealed partial class ArrayPrototype : ArrayInstance
             && System.Math.Max(from + count, to + count) <= (long) fast.GetLongLength()
             && System.Array.IndexOf(dense, null, (int) from, (int) count) < 0)
         {
+            fast.ThrowIfObjectSealed();
             System.Array.Copy(dense, (int) from, dense, (int) to, (int) count);
             return o;
         }
@@ -1195,6 +1200,7 @@ public sealed partial class ArrayPrototype : ArrayInstance
                     : 0u;
                 if (availableInSource > 0)
                 {
+                    resultArr.ThrowIfObjectSealed();
                     System.Array.Copy(srcDense, startU, resultArr._dense!, 0, availableInSource);
                 }
             }
@@ -1218,6 +1224,7 @@ public sealed partial class ArrayPrototype : ArrayInstance
             // run (insertU == deleteU or tailCount == 0) yet we still need write capacity.
             if (insertU > 0)
             {
+                jsArr.ThrowIfObjectSealed();
                 jsArr.EnsureCapacityAmortized(startU + insertU);
                 for (uint k = 0; k < insertU; k++)
                 {
@@ -1338,6 +1345,7 @@ public sealed partial class ArrayPrototype : ArrayInstance
         {
             var lenU = (uint) len;
             var newLenU = lenU + argCount;
+            jsArr.ThrowIfObjectSealed();
             // Amortized grow so back-to-back unshift loops don't incur O(N²) Array.Resize work
             // (matches the doubling growth that the slow path's per-element Set() relies on).
             jsArr.EnsureCapacityAmortized(newLenU);
@@ -1685,6 +1693,10 @@ public sealed partial class ArrayPrototype : ArrayInstance
             var count = (int) len;
             if (System.Array.IndexOf(dense, null, 0, count) < 0)
             {
+                if (count > 1)
+                {
+                    fast.ThrowIfObjectSealed();
+                }
                 dense.AsSpan(0, count).Reverse();
                 return fast;
             }

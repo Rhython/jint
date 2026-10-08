@@ -583,6 +583,9 @@ public sealed class GlobalSnapshot
             Throw.InvalidOperationException("The engine's realm no longer has the global object this snapshot was captured from.");
         }
 
+        // Reject before touching tables, versions or the event-loop generation.
+        global.ThrowIfObjectSealed();
+
         try
         {
             RestoreGlobalObject(global);
