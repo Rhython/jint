@@ -143,19 +143,32 @@ internal sealed class HostContinuationFrame : ISuspendable
             _suspendedOperation?.Abandon();
         }
 
-        _pendingChild?.Abort();
+        Exception? failure = null;
+        AbortChild(_pendingChild, ref failure);
         if (!ReferenceEquals(_suspendedChild, _pendingChild))
         {
-            _suspendedChild?.Abort();
+            AbortChild(_suspendedChild, ref failure);
         }
 
+        Result = JsValue.Undefined;
         _pendingOperation = null;
         _pendingChild = null;
         _suspendedOperation = null;
         _suspendedChild = null;
         ArgumentsInstance?.FunctionWasCalled(environmentOutlivesCall: FunctionState!.EnvironmentMayEscape);
         ArgumentsInstance = null;
-        Data.ClearAll(Run.Engine);
+        try { Data.ClearAll(Run.Engine); }
+        catch (Exception exception) { failure ??= exception; }
+        if (failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
+
+    private static void AbortChild(HostContinuationFrame? child, ref Exception? failure)
+    {
+        try { child?.Abort(); }
+        catch (Exception exception) { failure ??= exception; }
     }
 
     internal void SetPendingOperation(HostOperation operation)
@@ -249,7 +262,7 @@ internal enum HostContinuationFrameState : byte
 internal sealed class HostOperation
 {
     private readonly HostContinuationRun _run;
-    private readonly HostContinuationResultConverter _resultConverter;
+    private HostContinuationResultConverter? _resultConverter;
     private readonly CancellationTokenRegistration _cancellationRegistration;
     private HostOperationCompletion? _completion;
     private int _consumed;
@@ -336,15 +349,35 @@ internal sealed class HostOperation
         {
             Throw.InvalidOperationException("The host operation completion was consumed more than once.");
         }
+        var converter = _resultConverter;
+        _resultConverter = null;
+        Interlocked.Exchange(ref _completion, null);
         if (completion.Exception is { } exception)
         {
+            var phase = HostContinuationFailurePhase.Operation;
+            if (exception is HostContinuationRequestException requestFailure)
+            {
+                phase = HostContinuationFailurePhase.Request;
+                exception = requestFailure.InnerException!;
+            }
+            _run.Engine.ReportHostContinuationFailure(_run, phase, exception);
             Throw.FromClrException(engine, exception);
         }
 
-        var value = _resultConverter(engine, completion.Result);
-        if (value is null)
+        JsValue value;
+        try
         {
-            Throw.InvalidOperationException("A host-continuation result converter returned null instead of JsValue.");
+            value = converter!(engine, completion.Result);
+            if (value is null)
+            {
+                Throw.InvalidOperationException("A host-continuation result converter returned null instead of JsValue.");
+            }
+            engine.ValidateContinuationValue(value);
+        }
+        catch (Exception conversionFailure)
+        {
+            _run.ReportFailure(HostContinuationFailurePhase.ResultConversion, conversionFailure);
+            throw;
         }
         return value;
     }
@@ -356,6 +389,10 @@ internal sealed class HostOperation
             return;
         }
         _cancellationRegistration.Dispose();
+        // Result conversion belongs to the owner. Once abandoned, its closure must not keep
+        // a run's context alive merely because the CLR operation has not settled yet.
+        _resultConverter = null;
+        Interlocked.Exchange(ref _completion, null);
     }
 }
 
@@ -419,12 +456,31 @@ internal sealed class HostCallSuspendData : SuspendData
 }
 
 /// <summary>
-/// One active implicit host-continuation evaluation. Only one run may own an Engine at a time.
+/// Cache entries whose receiver/environment references must not outlive a host execution slice.
 /// </summary>
+internal interface IHostContinuationCache
+{
+    void ClearHostContinuationCache();
+}
+
+/// <summary>One independently suspended evaluation on a shared Engine.</summary>
 internal sealed class HostContinuationRun
 {
+    private HashSet<IHostContinuationCache>? _caches;
+
+    internal void TrackCache(IHostContinuationCache cache) => (_caches ??= new()).Add(cache);
+
+    internal void ClearCaches()
+    {
+        if (_caches is null) return;
+        foreach (var cache in _caches) cache.ClearHostContinuationCache();
+        _caches.Clear();
+    }
+
     private readonly TaskCompletionSource<object?> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly Func<Engine, JsValue, object?> _completionConverter;
+    private Func<Engine, JsValue, object?>? _completionConverter;
+    private object? _convertedCompletion;
+    internal bool ReadyToComplete { get; private set; }
     private int _resumeScheduled;
     private int _postInProgress;
     private int _postThreadId;
@@ -434,6 +490,7 @@ internal sealed class HostContinuationRun
     private int _completed;
     private int _cleaned;
     private Exception? _deferredOwnerFailure;
+    private HostContinuationFailurePhase _deferredOwnerFailurePhase;
 
     internal HostContinuationRun(
         Engine engine,
@@ -452,6 +509,7 @@ internal sealed class HostContinuationRun
         ParserOptions = parserOptions;
         _completionConverter = completionConverter;
         OwnerThreadId = System.Environment.CurrentManagedThreadId;
+        Identity = new HostContinuationIdentity(engine.HostContinuationGeneration);
         Root = new HostContinuationFrame(this, parent: null);
     }
 
@@ -469,9 +527,45 @@ internal sealed class HostContinuationRun
         Module = module;
         _completionConverter = completionConverter;
         OwnerThreadId = System.Environment.CurrentManagedThreadId;
+        Identity = new HostContinuationIdentity(engine.HostContinuationGeneration);
         Root = new HostContinuationFrame(this, parent: null);
     }
 
+    internal HostContinuationRun(
+        Engine engine,
+        IHostContinuationScheduler scheduler,
+        ScriptFunction function,
+        JsValue thisObject,
+        JsValue[] arguments,
+        Func<Engine, JsValue, object?> completionConverter,
+        CancellationToken cancellationToken)
+    {
+        Engine = engine;
+        Scheduler = scheduler;
+        CancellationToken = cancellationToken;
+        Function = function;
+        IsFunctionInvocation = true;
+        ThisObject = thisObject;
+        Arguments = arguments;
+        _completionConverter = completionConverter;
+        OwnerThreadId = System.Environment.CurrentManagedThreadId;
+        Identity = new HostContinuationIdentity(engine.HostContinuationGeneration);
+        Root = new HostContinuationFrame(this, parent: null);
+    }
+
+    internal HostContinuationIdentity Identity { get; }
+    internal HostContinuationFailurePhase? FailurePhase { get; set; }
+
+    internal void ReportFailure(HostContinuationFailurePhase phase, Exception exception)
+    {
+        FailurePhase = phase;
+        Engine.ReportHostContinuationFailure(this, phase, exception);
+    }
+    internal bool IsFunctionInvocation { get; }
+    internal ScriptFunction? Function { get; private set; }
+    internal JsValue? ThisObject { get; private set; }
+    internal JsValue[]? Arguments { get; private set; }
+    internal HostContinuationFrame? FunctionFrame { get; set; }
     internal Engine Engine { get; }
     internal IHostContinuationScheduler Scheduler { get; }
     internal CancellationToken CancellationToken { get; }
@@ -558,11 +652,11 @@ internal sealed class HostContinuationRun
         catch (Exception exception)
         {
             Interlocked.Exchange(ref _resumeScheduled, 0);
-            if (System.Environment.CurrentManagedThreadId == OwnerThreadId && Scheduler.CheckAccess())
+            if (System.Environment.CurrentManagedThreadId == OwnerThreadId)
             {
                 if (_sliceRunning)
                 {
-                    Interlocked.CompareExchange(ref _deferredOwnerFailure, exception, null);
+                    DeferOwnerFailure(exception);
                 }
                 else
                 {
@@ -594,11 +688,11 @@ internal sealed class HostContinuationRun
         {
             var exception = new InvalidOperationException(
                 "IHostContinuationScheduler.Post executed inline. Post must enqueue a later owner-thread turn.");
-            if (System.Environment.CurrentManagedThreadId == OwnerThreadId && Scheduler.CheckAccess())
+            if (System.Environment.CurrentManagedThreadId == OwnerThreadId)
             {
                 if (_sliceRunning)
                 {
-                    Interlocked.CompareExchange(ref _deferredOwnerFailure, exception, null);
+                    DeferOwnerFailure(exception);
                 }
                 else
                 {
@@ -617,14 +711,14 @@ internal sealed class HostContinuationRun
             VerifyOwnerThread();
             if (Volatile.Read(ref _cancellationRequested) != 0)
             {
-                Engine.FailHostContinuationRun(this, new OperationCanceledException(CancellationToken));
+                Engine.FailHostContinuationRun(this, new OperationCanceledException(CancellationToken), HostContinuationFailurePhase.Execution);
                 return;
             }
             Engine.ResumeHostContinuationRun(this);
         }
         catch (Exception exception)
         {
-            if (System.Environment.CurrentManagedThreadId != OwnerThreadId || !Scheduler.CheckAccess())
+            if (System.Environment.CurrentManagedThreadId != OwnerThreadId)
             {
                 FailWithoutEngine(exception);
             }
@@ -637,10 +731,20 @@ internal sealed class HostContinuationRun
 
     internal void VerifyOwnerThread()
     {
-        if (System.Environment.CurrentManagedThreadId != OwnerThreadId || !Scheduler.CheckAccess())
+        if (System.Environment.CurrentManagedThreadId != OwnerThreadId)
         {
             Throw.InvalidOperationException(
                 "The Jint Engine and its host continuation must only be accessed on the owner event-loop thread.");
+        }
+        try
+        {
+            if (!Scheduler.CheckAccess())
+                Throw.InvalidOperationException("The host scheduler rejected access on the Engine owner thread.");
+        }
+        catch (Exception exception)
+        {
+            ReportFailure(HostContinuationFailurePhase.Scheduler, exception);
+            throw;
         }
     }
 
@@ -671,7 +775,10 @@ internal sealed class HostContinuationRun
 
     internal void BeginOwnerCleanup()
     {
-        VerifyOwnerThread();
+        if (System.Environment.CurrentManagedThreadId != OwnerThreadId)
+        {
+            Throw.InvalidOperationException("Continuation cleanup requires the original owner thread.");
+        }
         Interlocked.Increment(ref _ownerAccessDepth);
     }
 
@@ -683,36 +790,49 @@ internal sealed class HostContinuationRun
         }
     }
 
-    internal void DeferOwnerFailure(Exception exception)
+    internal void DeferOwnerFailure(Exception exception, HostContinuationFailurePhase phase = HostContinuationFailurePhase.Scheduler)
     {
-        Interlocked.CompareExchange(ref _deferredOwnerFailure, exception, null);
+        if (Interlocked.CompareExchange(ref _deferredOwnerFailure, exception, null) is null)
+        {
+            _deferredOwnerFailurePhase = phase;
+            Engine.DeferHostContinuationFailure(this);
+        }
     }
 
-    internal bool TryTakeDeferredOwnerFailure(out Exception? exception)
+    internal bool TryTakeDeferredOwnerFailure(out Exception? exception, out HostContinuationFailurePhase phase)
     {
         exception = Interlocked.Exchange(ref _deferredOwnerFailure, null);
+        phase = _deferredOwnerFailurePhase;
         return exception is not null;
     }
 
     internal void Complete(JsValue value)
     {
+        if (IsCompleted) return;
+        VerifyOwnerThread();
         object? converted;
         try
         {
-            VerifyOwnerThread();
-            converted = _completionConverter(Engine, value);
+            converted = _completionConverter!(Engine, value);
         }
         catch (Exception exception)
         {
+            ReportFailure(HostContinuationFailurePhase.CompletionConversion, exception);
             Fail(exception);
             return;
         }
 
-        Cleanup();
-        if (Interlocked.Exchange(ref _completed, 1) == 0)
+        _convertedCompletion = converted;
+        ReadyToComplete = true;
+    }
+
+    internal void PublishCompletion()
+    {
+        if (ReadyToComplete && Interlocked.Exchange(ref _completed, 1) == 0)
         {
-            _completion.TrySetResult(converted);
+            _completion.TrySetResult(_convertedCompletion);
         }
+        _convertedCompletion = null;
     }
 
     internal void Fail(Exception exception)
@@ -723,7 +843,7 @@ internal sealed class HostContinuationRun
             return;
         }
 
-        if (exception is OperationCanceledException)
+        if (exception is OperationCanceledException && CancellationToken.IsCancellationRequested)
         {
             _completion.TrySetCanceled();
         }
@@ -735,13 +855,28 @@ internal sealed class HostContinuationRun
 
     internal void Cleanup()
     {
-        if (Interlocked.Exchange(ref _cleaned, 1) == 0)
+        if (Volatile.Read(ref _cleaned) == 0)
         {
-            Root.Abort();
+            try { Root.Abort(); }
+            finally
+            {
+                FunctionFrame = null;
+                Function = null;
+                ThisObject = null;
+                Arguments = null;
+                _completionConverter = null;
+                if (IsCompleted) _convertedCompletion = null;
+                Volatile.Write(ref _cleaned, 1);
+            }
         }
     }
 
     private void FailWithoutEngine(Exception exception)
+    {
+        Engine.DisableHostContinuations(exception, this, HostContinuationFailurePhase.Scheduler);
+    }
+
+    internal void FailWithoutCleanup(Exception exception)
     {
         if (Interlocked.Exchange(ref _completed, 1) == 0)
         {

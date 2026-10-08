@@ -62,7 +62,7 @@ internal sealed partial class DateTimeFormatPrototype : Prototype
         var dateTimeFormat = ValidateDateTimeFormat(thisObject);
 
         // Return a bound format function
-        return new ClrFunction(Engine, "", (_, args) =>
+        return new ClrFunction(Engine, Engine.Realm, "", (_, args) =>
         {
             var dateValue = args.At(0);
             var formattable = ToDateTimeFormattable(dateValue);

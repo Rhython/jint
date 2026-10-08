@@ -90,7 +90,7 @@ internal sealed class DisposableStack : ObjectInstance
             return Undefined;
         };
 
-        var f = new ClrFunction(_engine, string.Empty, closure);
+        var f = new ClrFunction(_engine, _engine.Realm, string.Empty, closure);
         AddDisposableResource(Undefined, DisposeHint.Sync, realm, f);
 
         return value;

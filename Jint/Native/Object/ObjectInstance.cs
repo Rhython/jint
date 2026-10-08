@@ -2944,7 +2944,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
                         return promiseCapability.PromiseInstance;
                     };
 
-                    return new ClrFunction(_engine, string.Empty, closure);
+                    return new ClrFunction(_engine, _engine.Realm, string.Empty, closure);
                 }
             }
 

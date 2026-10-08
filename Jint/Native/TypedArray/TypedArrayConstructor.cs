@@ -39,7 +39,7 @@ public abstract partial class TypedArrayConstructor : Constructor
         _prototypeDescriptor = new PropertyDescriptor(PrototypeObject, PropertyFlag.AllForbidden);
     }
 
-    private Prototype PrototypeObject { get; }
+    internal Prototype PrototypeObject { get; }
 
     protected override void Initialize() => CreateProperties_Generated();
 

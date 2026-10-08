@@ -31,7 +31,7 @@ internal sealed partial class SegmenterConstructor : Constructor
 
     protected override void Initialize() => CreateProperties_Generated();
 
-    private SegmenterPrototype PrototypeObject { get; }
+    internal SegmenterPrototype PrototypeObject { get; }
 
     /// <summary>
     /// Called when Intl.Segmenter is invoked without `new`.

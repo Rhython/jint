@@ -79,7 +79,6 @@ internal sealed class JintAssignmentExpression : JintExpression
 
         JsValue originalLeftValue;
         Reference lref;
-        bool lhsHasSideEffects;
         AssignmentSuspendData? suspendData = null;
         if (suspendable is { IsResuming: true }
             && suspendable.Data.TryGet(this, out suspendData))
@@ -88,7 +87,6 @@ internal sealed class JintAssignmentExpression : JintExpression
             // side effects (obj[++i]), so we reuse the saved Reference + original value.
             lref = suspendData!.Lref;
             originalLeftValue = suspendData.OriginalLeftValue;
-            lhsHasSideEffects = true;
         }
         else if (_leftIdentifier is not null && JintEnvironment.TryGetIdentifierEnvironmentWithBindingValue(
                 engine.ExecutionContext.LexicalEnvironment,
@@ -100,7 +98,6 @@ internal sealed class JintAssignmentExpression : JintExpression
         {
             originalLeftValue = temp;
             lref = engine._referencePool.Rent(identifierEnvironment, _leftIdentifier.Identifier.Value, strict, thisValue: null);
-            lhsHasSideEffects = false;
         }
         else
         {
@@ -124,7 +121,6 @@ internal sealed class JintAssignmentExpression : JintExpression
                 Throw.ReferenceError(context.Engine.Realm, "Invalid left-hand side in assignment");
             }
             originalLeftValue = context.Engine.GetValue(lref, returnReferenceToPool: false);
-            lhsHasSideEffects = true;
         }
 
         var handledByOverload = false;
@@ -138,7 +134,7 @@ internal sealed class JintAssignmentExpression : JintExpression
             // so the operator-switch below doesn't double-evaluate _right.
             if (context.IsSuspended())
             {
-                HandleSuspendedRight(engine, suspendable, lref, originalLeftValue, lhsHasSideEffects);
+                HandleSuspendedRight(engine, suspendable, lref, originalLeftValue);
                 return newLeftValue!;
             }
         }
@@ -160,7 +156,7 @@ internal sealed class JintAssignmentExpression : JintExpression
                         var rval = NamedEvaluation(context, _right);
                         if (context.IsSuspended())
                         {
-                            HandleSuspendedRight(engine, suspendable, lref, originalLeftValue, lhsHasSideEffects);
+                            HandleSuspendedRight(engine, suspendable, lref, originalLeftValue);
                             return rval;
                         }
 
@@ -180,7 +176,7 @@ internal sealed class JintAssignmentExpression : JintExpression
                         var rval = NamedEvaluation(context, _right);
                         if (context.IsSuspended())
                         {
-                            HandleSuspendedRight(engine, suspendable, lref, originalLeftValue, lhsHasSideEffects);
+                            HandleSuspendedRight(engine, suspendable, lref, originalLeftValue);
                             return rval;
                         }
 
@@ -200,7 +196,7 @@ internal sealed class JintAssignmentExpression : JintExpression
                         var rval = NamedEvaluation(context, _right);
                         if (context.IsSuspended())
                         {
-                            HandleSuspendedRight(engine, suspendable, lref, originalLeftValue, lhsHasSideEffects);
+                            HandleSuspendedRight(engine, suspendable, lref, originalLeftValue);
                             return rval;
                         }
 
@@ -213,7 +209,7 @@ internal sealed class JintAssignmentExpression : JintExpression
                         var rval = _right.GetValue(context);
                         if (context.IsSuspended())
                         {
-                            HandleSuspendedRight(engine, suspendable, lref, originalLeftValue, lhsHasSideEffects);
+                            HandleSuspendedRight(engine, suspendable, lref, originalLeftValue);
                             return rval;
                         }
 
@@ -525,13 +521,11 @@ internal sealed class JintAssignmentExpression : JintExpression
         return true;
     }
 
-    private void HandleSuspendedRight(Engine engine, ISuspendable? suspendable, Reference lref, JsValue originalLeftValue, bool lhsHasSideEffects)
+    private void HandleSuspendedRight(Engine engine, ISuspendable? suspendable, Reference lref, JsValue originalLeftValue)
     {
-        // Only the slow path's LHS can have observable side effects (e.g. obj[++i]).
-        // For that case, hold the Reference + value across the suspension so the next
-        // resume reuses them. For the side-effect-free fast path, return the Reference
-        // to the pool — no benefit in retaining it.
-        if (lhsHasSideEffects && suspendable is not null)
+        // Preserve the original Reference and value across a suspension, including
+        // identifiers: a different run can change a mutable binding while suspended.
+        if (suspendable is not null)
         {
             var data = suspendable.Data.GetOrCreate<AssignmentSuspendData>(this);
             data.Lref = lref;

@@ -102,7 +102,7 @@ public class ObjectWrapper : ObjectInstance, IObjectWrapper, IEquatable<ObjectWr
             {
                 ((thisObject as ObjectWrapper)?.Target as IDisposable)?.Dispose();
                 return Undefined;
-            }, 0), PropertyFlag.NonEnumerable));
+            }, 0, hostSupplied: true), PropertyFlag.NonEnumerable));
         }
 
 #if SUPPORTS_ASYNC_DISPOSE
@@ -116,7 +116,7 @@ public class ObjectWrapper : ObjectInstance, IObjectWrapper, IEquatable<ObjectWr
                     return ConvertAwaitableToPromise(engine, target);
                 }
                 return Undefined;
-            }, 0), PropertyFlag.NonEnumerable));
+            }, 0, hostSupplied: true), PropertyFlag.NonEnumerable));
         }
 #endif
 
@@ -142,7 +142,7 @@ public class ObjectWrapper : ObjectInstance, IObjectWrapper, IEquatable<ObjectWr
                     Throw.MeaningfulException(engine, exception);
                     return Undefined;
                 }
-            }, 0);
+            }, 0, hostSupplied: true);
 
             // toJSON should be writable, configurable, and non-enumerable to match JavaScript standard
             // (e.g., Date.prototype.toJSON has these same flags)
@@ -1471,7 +1471,7 @@ public class ObjectWrapper : ObjectInstance, IObjectWrapper, IEquatable<ObjectWr
         return descriptor;
     }
 
-    // need to be public for advanced cases like RavenDB yielding properties from CLR objects
+    // Public so embedders can project CLR members into their own property descriptors.
     public static PropertyDescriptor GetPropertyDescriptor(Engine engine, object target, MemberInfo member)
     {
         // fast path which uses slow search if not found for some reason

@@ -664,7 +664,15 @@ public partial class Engine
                 name,
                 (thisObject, arguments, cancellationToken) =>
                 {
-                    var request = requestSnapshot(thisObject, arguments);
+                    TRequest request;
+                    try
+                    {
+                        request = requestSnapshot(thisObject, arguments);
+                    }
+                    catch (Exception exception)
+                    {
+                        throw new HostContinuationRequestException(exception);
+                    }
                     return BoxResultAsync(operation(request, cancellationToken));
                 },
                 length,

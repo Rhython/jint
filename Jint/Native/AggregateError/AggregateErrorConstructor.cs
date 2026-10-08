@@ -26,7 +26,7 @@ internal sealed class AggregateErrorConstructor : Constructor
         _prototypeDescriptor = new PropertyDescriptor(PrototypeObject, PropertyFlag.AllForbidden);
     }
 
-    private AggregateErrorPrototype PrototypeObject { get; }
+    internal AggregateErrorPrototype PrototypeObject { get; }
 
     protected internal override JsValue Call(JsValue thisObject, JsCallArguments arguments)
     {

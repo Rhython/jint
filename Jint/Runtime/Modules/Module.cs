@@ -41,6 +41,7 @@ public abstract class Module : JsValue, IScriptOrModule
     internal ObjectInstance ModuleSource { get; set; }
 
     public string Location { get; }
+    internal abstract bool IsEvaluationComplete { get; }
 
     internal Module(Engine engine, Realm realm, string location) : base(InternalTypes.Module)
     {
@@ -68,6 +69,7 @@ public abstract class Module : JsValue, IScriptOrModule
     /// </remarks>
     public virtual JsValue LoadRequestedModules()
     {
+        _engine.VerifyModuleRecordAccess();
         var capability = PromiseConstructor.NewPromiseCapability(_engine, _realm.Intrinsics.Promise);
         capability.Resolve(Undefined);
         return capability.PromiseInstance;

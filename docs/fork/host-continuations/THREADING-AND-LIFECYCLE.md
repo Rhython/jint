@@ -4,12 +4,12 @@
 
 运行时强制以下不变量：
 
-1. `EvaluateWithHostContinuationsAsync` 必须在 scheduler owner 线程启动。
-2. run 捕获 `Environment.CurrentManagedThreadId`，之后不允许迁移。
+1. 函数调用、Evaluate 和 Import continuation 入口必须在 Engine 与 scheduler 的同一 owner 线程启动。
+2. Engine 及 run 绑定 `Environment.CurrentManagedThreadId`，所有 run 共用 owner，之后不允许迁移。
 3. 每个恢复 callback 同时检查 managed thread id 与 `scheduler.CheckAccess()`。
 4. operation 完成线程不能调用 Engine、读取 `JsValue` 或访问 thread-affine `user` 数据。
-5. Engine 在外部等待期间处于 suspended/owned 状态，外部 API 被拒绝。
-6. 一个 Engine 同时只能有一个 implicit run。
+5. 等待期间允许 owner 创建普通数据值和启动其他 continuation；其余公开 Engine API 保持门禁，详见[允许集](SHARED-RUNTIME.md#线程和可用-api)。
+6. 一个 Engine 可有多个存活 run，但同时最多执行一个片段；函数片段内拒绝同步 Engine 重入。
 7. scheduler `Post` 必须 later-turn、非 inline。
 8. operation completion 只能消费一次；清理后迟到完成被忽略。
 9. Module API 的解析、链接、namespace 转换和每个 module body slice 都在同一个 owner 线程执行。
@@ -26,11 +26,11 @@
 - module 的注册、普通导入及 `StartImport` 等宿主入口；
 - `Dispose`。
 
-当 active run 存在：
+当有存活 run 时，普通受门禁 API 的规则为：
 
 ```text
 错误线程调用             → owner-thread violation
-owner 线程但 run suspended → Engine suspended violation
+owner 空闲但存在挂起 run   → 普通 API suspended violation
 run 的执行/清理 scope      → 临时允许
 ```
 
@@ -58,8 +58,8 @@ run 的执行/清理 scope      → 临时允许
 如果 scheduler 在错误线程执行 callback：
 
 - JavaScript 不会在那里继续；
-- completion task 失败；
-- 因无法在错误线程安全清理 Engine 内部 frame，Engine 进入隔离状态；
+- 所有存活 completion task 失败；
+- 因无法在错误线程安全清理 Engine 内部 frame，Engine 禁用，HostContinuationFailure 和 LastHostContinuationDiagnostic 可查询；
 - 真实 owner 线程必须调用 `Dispose`。
 
 这是故障隔离策略，不是自动线程迁移。
@@ -72,7 +72,6 @@ run 的执行/清理 scope      → 临时允许
 
 取消 token callback 可以在任意线程运行。它只设置 `_cancellationRequested` 并调用 `ScheduleResume`。真正的：
 
-- call stack reset；
 - frame abort；
 - `arguments` 生命周期结束；
 - suspend-data 清除；
@@ -80,19 +79,19 @@ run 的执行/清理 scope      → 临时允许
 
 均在 owner 线程执行。
 
-当前完成 task 使用 `TrySetCanceled()`，不会保留原 token 实例；调用者应按 canceled task 处理，而不要依赖 token identity。
+取消不会回滚 CLR 业务，也不执行取消运行的 JS finally。当前完成 task 使用 `TrySetCanceled()`，不会保留原 token 实例；调用者应按 canceled task 处理，而不要依赖 token identity。
 
 Module run 的取消与 script run 相同：活动 module `ExecutionContext`、root frame、依赖 body 的 statement-list 恢复位置和 pending operation 都只在 owner cleanup turn 释放。取消后 module record 不应通过普通 `Modules.Import` 继续使用；应释放该 Engine，或把该 Engine 视为仅用于终止后的普通非模块工作。迟到完成不会重新进入 module graph。
 
 ## 7. Dispose
 
-Owner 线程 Dispose pending run：
+Owner 线程 Dispose 全部 pending run：
 
 1. 验证当前不在执行 slice；
-2. 用 `ObjectDisposedException` 终止 run；
+2. 用 `ObjectDisposedException` 终止全部存活 run；
 3. 递归 abort root/child frames；
 4. abandon pending operations；
-5. 清理 run 对 Engine 的所有权；
+5. 从存活集合移除全部 run；
 6. 执行普通 Engine Dispose。
 
 迟到的 operation completion 检测 `_abandoned` 后不再 `Post`。
@@ -115,3 +114,5 @@ frame 保持活动不代表已异常退出的表达式可以继续保留资源�
 ## 9. StackGuard 限制
 
 Jint 的 `StackGuard.RunOnEmptyStack` 会在线程池栈执行并同步等待。implicit run 中这会违反固定 owner 线程，因此在 native stack 耗尽时明确拒绝，而不是迁移。应用需要设置合理递归深度并避免依赖极深 CLR 递归。
+
+世代、身份、故障分级及参数所有权的完整合同见[共享运行时交付说明](SHARED-RUNTIME.md)。

@@ -55,7 +55,7 @@ internal sealed partial class RegExpPrototype : Prototype
         ObjectPrototype objectPrototype) : base(engine, realm)
     {
         _defaultExec = Exec;
-        _execFunction = new ClrFunction(engine, "exec", _defaultExec, 1, PropertyFlag.Configurable);
+        _execFunction = new ClrFunction(engine, realm, "exec", _defaultExec, 1, PropertyFlag.Configurable);
         _constructor = constructor;
         _prototype = objectPrototype;
     }

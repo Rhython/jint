@@ -649,7 +649,7 @@ internal sealed class JintYieldExpression : JintExpression
         // Capture the delegation resume type to know if this was a return/throw delegation
         var delegationResumeType = asyncGenerator._delegationResumeType;
 
-        var onFulfilled = new ClrFunction(engine, "", (_, args) =>
+        var onFulfilled = new ClrFunction(engine, engine.Realm, "", (_, args) =>
         {
             var resolvedResult = args.At(0);
 
@@ -712,7 +712,7 @@ internal sealed class JintYieldExpression : JintExpression
             return JsValue.Undefined;
         }, 1, Runtime.Descriptors.PropertyFlag.Configurable);
 
-        var onRejected = new ClrFunction(engine, "", (_, args) =>
+        var onRejected = new ClrFunction(engine, engine.Realm, "", (_, args) =>
         {
             // The delegate failed: `? Await(innerResult)` is abrupt, and the throw is the yield*'s own
             asyncGenerator.ThrowAfterDelegation(args.At(0), promiseCapability);
@@ -755,7 +755,7 @@ internal sealed class JintYieldExpression : JintExpression
 
         var promiseCapability = asyncGenerator._currentPromiseCapability;
 
-        var onFulfilled = new ClrFunction(engine, "", (_, args) =>
+        var onFulfilled = new ClrFunction(engine, engine.Realm, "", (_, args) =>
         {
             try
             {
@@ -784,7 +784,7 @@ internal sealed class JintYieldExpression : JintExpression
                     var awaitPromise2 = EnsurePromise(engine, awaitedValue);
                     asyncGenerator._asyncGeneratorState = AsyncGeneratorState.SuspendedYield;
 
-                    var returnOnFulfilled = new ClrFunction(engine, "", (_, returnArgs) =>
+                    var returnOnFulfilled = new ClrFunction(engine, engine.Realm, "", (_, returnArgs) =>
                     {
                         var finalValue = returnArgs.At(0);
                         // Set up state so yield* detects delegation-complete with Return
@@ -797,7 +797,7 @@ internal sealed class JintYieldExpression : JintExpression
                         return JsValue.Undefined;
                     }, 1, Runtime.Descriptors.PropertyFlag.Configurable);
 
-                    var returnOnRejected = new ClrFunction(engine, "", (_, returnArgs) =>
+                    var returnOnRejected = new ClrFunction(engine, engine.Realm, "", (_, returnArgs) =>
                     {
                         asyncGenerator.ThrowAfterDelegation(returnArgs.At(0), promiseCapability);
                         return JsValue.Undefined;
@@ -831,7 +831,7 @@ internal sealed class JintYieldExpression : JintExpression
             }
         }, 1, Runtime.Descriptors.PropertyFlag.Configurable);
 
-        var onRejected = new ClrFunction(engine, "", (_, args) =>
+        var onRejected = new ClrFunction(engine, engine.Realm, "", (_, args) =>
         {
             // AsyncGeneratorUnwrapYieldResumption: the awaited return value rejected, so what the delegation
             // RECEIVES is a throw completion, and the loop forwards it to the delegate's throw method.

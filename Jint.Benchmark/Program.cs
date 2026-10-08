@@ -9,6 +9,11 @@ using BenchmarkDotNet.Running;
 using Jint;
 using Jint.Benchmark;
 
+if (args.Length > 0 && args[0] == "--shared-runtime-footprint")
+{
+    return SharedScriptRuntimeFootprint.Run();
+}
+
 if (args.Length > 0 && args[0] == "--profile-memory")
 {
     return MemoryProbe.Run(args);

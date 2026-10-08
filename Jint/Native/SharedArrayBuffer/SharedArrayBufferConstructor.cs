@@ -26,7 +26,7 @@ internal sealed partial class SharedArrayBufferConstructor : Constructor
         _prototypeDescriptor = new PropertyDescriptor(PrototypeObject, PropertyFlag.AllForbidden);
     }
 
-    private SharedArrayBufferPrototype PrototypeObject { get; }
+    internal SharedArrayBufferPrototype PrototypeObject { get; }
 
     protected override void Initialize()
     {

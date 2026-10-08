@@ -53,7 +53,7 @@ internal sealed partial class CollatorPrototype : Prototype
         // Return a bound compare function
         // The spec requires this to be a bound function stored on the collator
         // For simplicity, we create a new function each time
-        return new ClrFunction(Engine, "", (_, args) =>
+        return new ClrFunction(Engine, Engine.Realm, "", (_, args) =>
         {
             var x = TypeConverter.ToString(args.At(0));
             var y = TypeConverter.ToString(args.At(1));

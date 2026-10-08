@@ -21,7 +21,7 @@ internal sealed class SuppressedErrorConstructor : Constructor
         _prototypeDescriptor = new PropertyDescriptor(PrototypeObject, PropertyFlag.AllForbidden);
     }
 
-    private SuppressedErrorPrototype PrototypeObject { get; }
+    internal SuppressedErrorPrototype PrototypeObject { get; }
 
     protected internal override JsValue Call(JsValue thisObject, JsCallArguments arguments)
     {

@@ -26,7 +26,7 @@ public sealed class ShadowRealmConstructor : Constructor
         _prototypeDescriptor = new PropertyDescriptor(PrototypeObject, PropertyFlag.AllForbidden);
     }
 
-    private ShadowRealmPrototype PrototypeObject { get; }
+    internal ShadowRealmPrototype PrototypeObject { get; }
 
     public ShadowRealm Construct()
     {

@@ -98,6 +98,15 @@ internal struct SlotLocationCache
         out DeclarativeEnvironment slotEnv,
         out int slotIndex)
     {
+        // A struct cache cannot register its storage with the slice cleanup list. Decline
+        // while a host run is executing so it cannot retain a run's environment afterward.
+        if (engine.ActiveHostContinuationRun is not null)
+        {
+            slotEnv = null!;
+            slotIndex = -1;
+            return false;
+        }
+
         // Hop 0 first: the overwhelmingly common case is that the cached env IS the current
         // lexical environment, so it gets a straight-line identity check before any loop
         // machinery and needs no shadow probes — no environment sits between the reader and

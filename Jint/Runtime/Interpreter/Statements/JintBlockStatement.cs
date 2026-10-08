@@ -307,7 +307,7 @@ internal sealed class JintBlockStatement : JintStatement<NestedBlockStatement>
         asyncFn._state = AsyncFunctionState.SuspendedAwait;
         asyncFn._savedContext = engine.ExecutionContext;
 
-        var onFulfilled = new ClrFunction(engine, "", (_, args) =>
+        var onFulfilled = new ClrFunction(engine, engine.Realm, "", (_, args) =>
         {
             asyncFn._resumeValue = args.At(0);
             asyncFn._resumeWithThrow = false;
@@ -315,7 +315,7 @@ internal sealed class JintBlockStatement : JintStatement<NestedBlockStatement>
             return JsValue.Undefined;
         }, 1, PropertyFlag.Configurable);
 
-        var onRejected = new ClrFunction(engine, "", (_, args) =>
+        var onRejected = new ClrFunction(engine, engine.Realm, "", (_, args) =>
         {
             asyncFn._resumeValue = args.At(0);
             asyncFn._resumeWithThrow = true;

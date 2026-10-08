@@ -126,6 +126,8 @@ internal sealed class DynamicImportPayload : ModuleLoadPayload
 
     internal PromiseCapability PromiseCapability { get; }
 
+    internal Module? Module { get; private set; }
+
     internal override void Continue(Module? module, JsValue? error)
     {
         if (error is not null)
@@ -134,6 +136,7 @@ internal sealed class DynamicImportPayload : ModuleLoadPayload
             return;
         }
 
+        Module = module;
         _engine._host.ContinueDynamicImport(module!, _moduleRequest, PromiseCapability);
     }
 }

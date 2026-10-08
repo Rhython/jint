@@ -1,5 +1,7 @@
 # 支持面与限制矩阵
 
+同 Engine 多函数 run 和破坏性变化见[共享脚本运行时](SHARED-RUNTIME.md)。函数 run 使用 `InvokeWithHostContinuationsAsync` 调用已保存的 Function。
+
 ## 1. 已测试支持
 
 | 场景 | 状态 | 证据 |
@@ -79,7 +81,7 @@
 - ShadowRealm；
 - explicit resource management (`using`/`await using`) 与隐式 host effect 交叉；
 - 极深递归、tail-call 相关路径；
-- 并行从多个外部 task 等待同一 Engine；
+- 多线程同时执行 Engine（多个 run 挂起并由 owner 串行恢复已支持）；
 - continuation 状态序列化或跨进程恢复。
 
 建议在脚本加载阶段进行 AST 规则检查，拒绝业务允许范围之外的宿主 effect 调用位置。

@@ -348,6 +348,8 @@ internal static class Throw
     public static void MeaningfulException(Engine engine, TargetInvocationException exception)
     {
         var meaningfulException = exception.InnerException ?? exception;
+        engine.ActiveHostContinuationRun?.ReportFailure(
+            Continuations.HostContinuationFailurePhase.Operation, meaningfulException);
 
         if (engine.Options.Interop.ExceptionHandler(meaningfulException))
         {

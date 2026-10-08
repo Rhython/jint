@@ -437,7 +437,7 @@ internal sealed class AsyncGeneratorInstance : ObjectInstance, ISuspendable
         }
 
         // Create fulfillment handler
-        var onFulfilled = new ClrFunction(_engine, "", (thisObj, args) =>
+        var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (thisObj, args) =>
         {
             _asyncGeneratorState = AsyncGeneratorState.Completed;
             var resolvedValue = args.At(0);
@@ -447,7 +447,7 @@ internal sealed class AsyncGeneratorInstance : ObjectInstance, ISuspendable
         }, 1, PropertyFlag.Configurable);
 
         // Create rejection handler
-        var onRejected = new ClrFunction(_engine, "", (thisObj, args) =>
+        var onRejected = new ClrFunction(_engine, _engine.Realm, "", (thisObj, args) =>
         {
             _asyncGeneratorState = AsyncGeneratorState.Completed;
             var rejectedValue = args.At(0);
@@ -641,7 +641,7 @@ internal sealed class AsyncGeneratorInstance : ObjectInstance, ISuspendable
         var promise = (JsPromise) _engine.Realm.Intrinsics.Promise.PromiseResolve(value);
 
         // Create fulfillment handler
-        var onFulfilled = new ClrFunction(_engine, "", (thisObj, args) =>
+        var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (thisObj, args) =>
         {
             var awaitedValue = args.At(0);
             // Clear the current promise capability before resolving
@@ -654,7 +654,7 @@ internal sealed class AsyncGeneratorInstance : ObjectInstance, ISuspendable
         }, 1, PropertyFlag.Configurable);
 
         // Create rejection handler
-        var onRejected = new ClrFunction(_engine, "", (thisObj, args) =>
+        var onRejected = new ClrFunction(_engine, _engine.Realm, "", (thisObj, args) =>
         {
             var rejectedValue = args.At(0);
             // Clear the current promise capability before rejecting

@@ -706,14 +706,21 @@ internal sealed class SuspendDataDictionary
         _position = 0;
         _morePositions?.Clear();
 
+        Exception? failure = null;
         if (_suspendData is not null)
         {
             foreach (var data in _suspendData.Values)
             {
-                data.Cleanup(engine);
+                try { data.Cleanup(engine); }
+                catch (Exception exception) { failure ??= exception; }
             }
         }
         _suspendData?.Clear();
+        if (failure is not null)
+        {
+            engine.DisableHostContinuations(failure);
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        }
     }
 
     /// <summary>

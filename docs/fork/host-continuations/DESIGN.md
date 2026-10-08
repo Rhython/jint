@@ -92,7 +92,7 @@ continuation 专用调用逻辑与普通脚本 frame 实现分别放在 `JintCal
 
 ### 3.1 Run 状态
 
-`HostContinuationRun` 一次拥有一个 Engine：
+每个 `HostContinuationRun` 独立拥有逻辑帧；Engine 的存活集合可以包含多个 run，当前执行字段仅在片段及清理期间有值：
 
 ```text
 Created
@@ -208,12 +208,9 @@ Owner thread             Jint                       I/O completion thread
 
 ## 7. Engine 所有权
 
-一个 Engine 同时最多有一个 active `HostContinuationRun`。run 未完成期间：
+一个 Engine 有存活 run 集合和唯一当前执行 run。owner 空闲 turn 可以创建普通参数对象并启动另一个函数 run，片段内禁止重入；普通外部 Engine API 仍受门禁。后台完成线程只投递，不能访问 JS。调度通道或完整性故障禁用 Engine，由真实 owner Dispose 全部 run。
 
-- 普通外部 Engine API 被拒绝；
-- 只有 run 的执行 slice 和 owner cleanup scope 临时开放；
-- 后台完成线程永远不开放；
-- 错线程投递导致 Engine 隔离，必须由真实 owner 线程 Dispose。
+这是对旧单 run 合同的统一替换，没有兼容模式。函数调用、Evaluate 与模块初始化的支持面、共享缓存清理见[共享运行时交付说明](SHARED-RUNTIME.md)。
 
 ## 8. 与 Rhino continuation 的差异
 

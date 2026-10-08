@@ -11,8 +11,16 @@ using Environment = Jint.Runtime.Environments.Environment;
 
 namespace Jint.Runtime.Interpreter.Expressions;
 
-internal sealed partial class JintCallExpression : JintExpression
+internal sealed partial class JintCallExpression : JintExpression, Jint.Runtime.Continuations.IHostContinuationCache
 {
+    public void ClearHostContinuationCache()
+    {
+        _fastCallee = null;
+        _regProbedCallee = null;
+        _regCallee = null;
+        _regState = null;
+    }
+
     private readonly ExpressionCache _arguments = new();
     private readonly JintExpression _calleeExpression;
 
@@ -120,6 +128,7 @@ internal sealed partial class JintCallExpression : JintExpression
 
     protected override object EvaluateInternal(EvaluationContext context)
     {
+        context.Engine.ActiveHostContinuationRun?.TrackCache(this);
 
         if (!context.Engine._stackGuard.TryEnterOnCurrentStack())
         {

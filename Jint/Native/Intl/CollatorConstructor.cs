@@ -148,7 +148,7 @@ internal sealed partial class CollatorConstructor : Constructor
         _prototypeDescriptor = new PropertyDescriptor(PrototypeObject, PropertyFlag.AllForbidden);
     }
 
-    private CollatorPrototype PrototypeObject { get; }
+    internal CollatorPrototype PrototypeObject { get; }
 
     protected override void Initialize() => CreateProperties_Generated();
 

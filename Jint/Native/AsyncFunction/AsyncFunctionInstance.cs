@@ -13,6 +13,7 @@ namespace Jint.Native.AsyncFunction;
 internal sealed class AsyncFunctionInstance : ISuspendable, IPromiseContinuation
 {
     internal AsyncFunctionState _state;
+    internal Runtime.Modules.CyclicModule? _module;
 
     /// <summary>
     /// The execution context captured when the async function started or last suspended.
@@ -98,7 +99,17 @@ internal sealed class AsyncFunctionInstance : ISuspendable, IPromiseContinuation
     {
         _resumeValue = value;
         _resumeWithThrow = type == ReactionType.Reject;
-        JintAwaitExpression.AsyncFunctionResume(engine, this);
+        if (_module?.HasEvaluationFailure == true) return;
+        try
+        {
+            JintAwaitExpression.AsyncFunctionResume(engine, this);
+        }
+        catch (Exception exception)
+        {
+            _state = AsyncFunctionState.Completed;
+            _module?.RecordEvaluationFailure(exception);
+            throw;
+        }
     }
 }
 

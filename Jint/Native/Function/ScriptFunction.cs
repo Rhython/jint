@@ -190,6 +190,8 @@ public sealed partial class ScriptFunction : Function, IConstructor
 
     private JsValue CallOnce(JsValue thisObject, JsCallArguments arguments)
     {
+        if (_engine.ActiveHostContinuationRun?.IsFunctionInvocation == true && !CanUseHostContinuation)
+            _engine.RejectSharedRunAsyncBoundary();
         var state = _functionDefinition!.Initialize();
         var strict = _strict;
         _functionDefinition.EnsureTailCallMarkers(state, strict);
@@ -311,6 +313,9 @@ public sealed partial class ScriptFunction : Function, IConstructor
     /// </summary>
     private void ReturnEnvironment(FunctionEnvironment funcEnv, JintFunctionDefinition.State state)
     {
+        // Native callbacks inside a host slice use the synchronous call path. Do not let their
+        // per-function reuse cache retain a run's this/arguments after the slice ends.
+        if (_engine.ActiveHostContinuationRun is not null) return;
         // Cache on this function instance (per-engine by construction, so a prepared script's
         // shared State can't pin engines — see _envReuse). Single-threaded like the engine, so
         // no Interlocked is needed on the instance side.

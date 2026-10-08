@@ -1,4 +1,5 @@
-﻿using System.Collections.Concurrent;
+﻿using System.Linq;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -13,6 +14,7 @@ using Jint.Native.Promise;
 using Jint.Native.Symbol;
 using Jint.Pooling;
 using Jint.Runtime;
+using Jint.Runtime.Continuations;
 using Jint.Runtime.CallStack;
 using Jint.Runtime.Debugger;
 using Jint.Runtime.Descriptors;
@@ -1169,6 +1171,7 @@ public sealed partial class Engine : IDisposable
     /// <returns>a Promise instance and functions to either resolve or reject it</returns>
     internal ManualPromise RegisterPromise()
     {
+        RejectSharedRunAsyncBoundary();
         var promise = new JsPromise(this)
         {
             _prototype = Realm.Intrinsics.Promise.PrototypeObject
@@ -1212,6 +1215,7 @@ public sealed partial class Engine : IDisposable
     /// </summary>
     internal ManualPromiseWithClrValue RegisterPromiseWithClrValue()
     {
+        RejectSharedRunAsyncBoundary();
         var promise = new JsPromise(this)
         {
             _prototype = Realm.Intrinsics.Promise.PrototypeObject
@@ -1502,7 +1506,8 @@ public sealed partial class Engine : IDisposable
         // Avoid allocating the enumerator because we run this loop very often.
         foreach (var constraint in _constraints)
         {
-            constraint.Check();
+            if (_activeHostContinuationRun is null) constraint.Check();
+            else CheckHostContinuationConstraint(constraint);
         }
 
         if (_isDebugMode && statement != null && statement.Type != NodeType.BlockStatement)
@@ -1520,7 +1525,8 @@ public sealed partial class Engine : IDisposable
         // Avoid allocating the enumerator because we run this loop very often.
         foreach (var constraint in _exactConstraints)
         {
-            constraint.Check();
+            if (_activeHostContinuationRun is null) constraint.Check();
+            else CheckHostContinuationConstraint(constraint);
         }
 
         if (_isDebugMode && statement != null && statement.Type != NodeType.BlockStatement)
@@ -1546,7 +1552,8 @@ public sealed partial class Engine : IDisposable
 
         foreach (var constraint in _amortizedConstraints)
         {
-            constraint.Check();
+            if (_activeHostContinuationRun is null) constraint.Check();
+            else CheckHostContinuationConstraint(constraint);
         }
     }
 
@@ -1965,6 +1972,10 @@ public sealed partial class Engine : IDisposable
     internal T ExecuteWithConstraints<T>(bool strict, Func<T> callback)
     {
         VerifyHostContinuationThreadAccess();
+        if (_activeHostContinuationRun?.Function is not null)
+        {
+            Throw.InvalidOperationException("Synchronous Engine reentry is not allowed during a shared function run.");
+        }
 
         // A nested call — a host callback inside a running script calling back into the engine —
         // must not re-arm the outer run's constraints: the outer budget (time/statements) keeps
@@ -3098,16 +3109,29 @@ public sealed partial class Engine : IDisposable
 
     public void Dispose()
     {
-        if (_activeHostContinuationRun is { } run)
+        VerifyHostContinuationOwner();
+        if (_activeHostContinuationRun is not null)
         {
-            run.VerifyOwnerThread();
-            if (run.IsSliceRunning)
-            {
-                Throw.InvalidOperationException(
-                    "The Engine cannot be disposed while an implicit host-continuation execution slice is running.");
-            }
+            Throw.InvalidOperationException("The Engine cannot be disposed during a host-continuation slice.");
+        }
+        _hostContinuationDisposed = true;
+        foreach (var run in HostContinuationRuns.ToArray())
+        {
+            FailHostContinuationRun(run, new ObjectDisposedException(nameof(Engine)), HostContinuationFailurePhase.Disposal);
+        }
 
-            FailHostContinuationRun(run, new ObjectDisposedException(nameof(Engine)));
+        if (_hostContinuationOwnerThread != 0)
+        {
+            // A fatal baseline failure can leave physical contexts behind. Dispose discards them
+            // directly; it never evaluates JS finally blocks, getters or iterator.return.
+            while (_executionContexts.Count > 1) _executionContexts.Pop();
+            ResetCallStack();
+            _hostEntryDepth = 0;
+            _eventLoop.NextGeneration();
+            _eventLoop.Clear();
+            DiscardAtomicsWaiterDeadlines();
+            _agent.ClearKeptObjects();
+            _deferredHostFailures?.Clear();
         }
 
         // the recent-wrapper ring (on by default since 4.14) strongly roots its targets and wrappers,

@@ -176,6 +176,7 @@ internal static class PromiseOperations
         JsValue onRejected,
         PromiseCapability? resultCapability)
     {
+        engine.RejectSharedRunAsyncBoundary();
         // 3-6. Let onFulfilledJobCallback / onRejectedJobCallback be HostMakeJobCallback(onFulfilled / onRejected)
         // for whichever of the two is callable. With no hooks installed — or nothing captured — the job callback
         // is the handler itself and the reactions below carry it unchanged; otherwise both reactions carry one
@@ -244,6 +245,7 @@ internal static class PromiseOperations
     /// </summary>
     internal static void PerformPromiseThen(Engine engine, JsPromise promise, IPromiseContinuation continuation)
     {
+        engine.RejectSharedRunAsyncBoundary();
         // Steps 3-6's HostMakeJobCallback, for the spec's unobservable Await closures and their kin.
         PerformPromiseThenWithJobCallback(engine, promise, MakeJobCallback(engine, continuation));
     }

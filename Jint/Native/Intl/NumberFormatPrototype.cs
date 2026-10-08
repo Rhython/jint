@@ -63,7 +63,7 @@ internal sealed partial class NumberFormatPrototype : Prototype
         var numberFormat = ValidateNumberFormat(thisObject);
 
         // Return a bound format function
-        return new ClrFunction(Engine, "", (_, args) =>
+        return new ClrFunction(Engine, Engine.Realm, "", (_, args) =>
         {
             var value = args.At(0);
 

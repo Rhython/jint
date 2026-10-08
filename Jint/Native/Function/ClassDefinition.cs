@@ -296,7 +296,7 @@ internal sealed class ClassDefinition
                             var originalInit = fieldDef.Initializer;
                             var capturedInits = accessorResult.InitFunctions.ToArray();
 
-                            var wrappedInit = new ClrFunction(engine, "", (thisObj, _) =>
+                            var wrappedInit = new ClrFunction(engine, engine.Realm, "", (thisObj, _) =>
                             {
                                 var initValue = originalInit is not null
                                     ? engine.Call(originalInit, thisObj, Arguments.Empty)
@@ -466,7 +466,7 @@ internal sealed class ClassDefinition
             {
                 // Add a field definition that runs the extra initializers
                 var capturedInits = instanceExtraInitializers.ToArray();
-                var initRunner = new ClrFunction(engine, "", (thisObj, _) =>
+                var initRunner = new ClrFunction(engine, engine.Realm, "", (thisObj, _) =>
                 {
                     for (var j = 0; j < capturedInits.Length; j++)
                     {
@@ -615,12 +615,12 @@ internal sealed class ClassDefinition
             var privateEnv = engine.ExecutionContext.PrivateEnvironment;
             var privateName = privateEnv!.Names[(PrivateIdentifier) accessorProperty.Key];
 
-            var getter = new ClrFunction(engine, "get", (thisObj, _) =>
+            var getter = new ClrFunction(engine, engine.Realm, "get", (thisObj, _) =>
             {
                 return thisObj.AsObject().PrivateGet(backingName);
             }, 0, PropertyFlag.Configurable);
 
-            var setter = new ClrFunction(engine, "set", (thisObj, args) =>
+            var setter = new ClrFunction(engine, engine.Realm, "set", (thisObj, args) =>
             {
                 thisObj.AsObject().PrivateSet(backingName, args.At(0));
                 return JsValue.Undefined;
@@ -661,12 +661,12 @@ internal sealed class ClassDefinition
             // This ensures that static auto-accessors are per-class (derived classes
             // calling inherited getter/setter will throw TypeError because they don't
             // have the backing private element).
-            var getter = new ClrFunction(engine, "get", (thisObj, _) =>
+            var getter = new ClrFunction(engine, engine.Realm, "get", (thisObj, _) =>
             {
                 return thisObj.AsObject().PrivateGet(backingName);
             }, 0, PropertyFlag.Configurable);
 
-            var setter = new ClrFunction(engine, "set", (thisObj, args) =>
+            var setter = new ClrFunction(engine, engine.Realm, "set", (thisObj, args) =>
             {
                 thisObj.AsObject().PrivateSet(backingName, args.At(0));
                 return JsValue.Undefined;
@@ -972,7 +972,7 @@ internal sealed class ClassDefinition
         context.FastSetDataProperty("static", isStatic ? JsBoolean.True : JsBoolean.False);
         context.FastSetDataProperty("private", isPrivate ? JsBoolean.True : JsBoolean.False);
 
-        var addInitializer = new ClrFunction(engine, "addInitializer", (_, args) =>
+        var addInitializer = new ClrFunction(engine, engine.Realm, "addInitializer", (_, args) =>
         {
             var init = args.At(0);
             if (init is not ICallable initCallable)
@@ -1077,7 +1077,7 @@ internal sealed class ClassDefinition
             // Wrap the initializer to chain through decorator init functions
             // Init functions are applied in the order they were collected
             // (which is reverse decorator order = inner decorator first)
-            var wrappedInitializer = new ClrFunction(engine, "", (thisObj, _) =>
+            var wrappedInitializer = new ClrFunction(engine, engine.Realm, "", (thisObj, _) =>
             {
                 var initValue = originalInitializer is not null
                     ? engine.Call(originalInitializer, thisObj, Arguments.Empty)

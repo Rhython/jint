@@ -115,18 +115,18 @@ public sealed partial class RegExpConstructor : Constructor
         GetSetPropertyDescriptor CreateLegacyReadOnlyAccessor(Func<RegExpConstructor, string> getter)
         {
             return new GetSetPropertyDescriptor(
-                get: new ClrFunction(Engine, "", (thisObj, _) => LegacyGetter(getter, thisObj), 0, LengthFlags),
+                get: new ClrFunction(Engine, _realm, "", (thisObj, _) => LegacyGetter(getter, thisObj), 0, LengthFlags),
                 set: Undefined,
                 flags: PropertyFlag.Configurable);
         }
 
         // input/$_ — readable and writable
-        var inputGetter = new ClrFunction(Engine, "get input", (thisObj, _) =>
+        var inputGetter = new ClrFunction(Engine, _realm, "get input", (thisObj, _) =>
         {
             if (!ReferenceEquals(thisObj, this)) Throw.TypeError(_realm, "Getter called on non-RegExp constructor");
             return (JsValue) _legacyInput;
         }, 0, LengthFlags);
-        var inputSetter = new ClrFunction(Engine, "set input", (thisObj, args) =>
+        var inputSetter = new ClrFunction(Engine, _realm, "set input", (thisObj, args) =>
         {
             if (!ReferenceEquals(thisObj, this)) Throw.TypeError(_realm, "Setter called on non-RegExp constructor");
             _legacyInput = TypeConverter.ToString(args.At(0));
@@ -139,7 +139,7 @@ public sealed partial class RegExpConstructor : Constructor
         {
             var i = index;
             return new GetSetPropertyDescriptor(
-                get: new ClrFunction(Engine, "", (thisObj, _) =>
+                get: new ClrFunction(Engine, _realm, "", (thisObj, _) =>
                 {
                     if (!ReferenceEquals(thisObj, this)) Throw.TypeError(_realm, "Getter called on non-RegExp constructor");
                     return (JsValue) _legacyParens[i];

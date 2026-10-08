@@ -1,5 +1,7 @@
 # API 与使用指南
 
+同 Engine 多函数 run 和破坏性变化见[共享脚本运行时](SHARED-RUNTIME.md)。函数 run 使用 `InvokeWithHostContinuationsAsync` 调用已保存的 Function。
+
 示例省略常规 `using`、宿主服务实现及调用者提供的 `cancellationToken`。公开类型位于 `Jint`、`Jint.Native` 和 `Jint.Runtime.Continuations`；调度器示例还使用 `System.Collections.Concurrent` 与 `System.Threading`。
 
 ## 1. Owner 线程调度器

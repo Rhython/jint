@@ -180,7 +180,7 @@ internal sealed partial class WrapForValidAsyncIteratorPrototype : Prototype
             var resultPromise = (JsPromise) _realm.Intrinsics.Promise.PromiseResolve(result);
 
             // Chain to extract the iterator result
-            var onFulfilled = new ClrFunction(_engine, "", (_, args) =>
+            var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
             {
                 var iterResult = args.At(0);
                 if (iterResult is not ObjectInstance iterResultObj)
@@ -232,7 +232,7 @@ internal sealed partial class WrapForValidAsyncIteratorPrototype : Prototype
                 // Normalize the result to a promise
                 var resultPromise = (JsPromise) _realm.Intrinsics.Promise.PromiseResolve(result);
 
-                var onFulfilled = new ClrFunction(_engine, "", (_, args) =>
+                var onFulfilled = new ClrFunction(_engine, _engine.Realm, "", (_, args) =>
                 {
                     var iterResult = args.At(0);
                     if (iterResult is not ObjectInstance iterResultObj)
