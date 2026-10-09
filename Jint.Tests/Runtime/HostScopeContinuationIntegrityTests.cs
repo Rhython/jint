@@ -4,11 +4,49 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Jint.Native;
 using Jint.Runtime.Continuations;
+using Jint.Runtime.Interop;
 
 namespace Jint.Tests.Runtime;
 
 public sealed class HostScopeContinuationIntegrityTests
 {
+    [Fact]
+    public Task FatalFailureDuringIdleScopedInitializationDefersPhysicalCleanup() => DedicatedThread.RunAsync(() =>
+    {
+        using var engine = new Engine();
+        using var scheduler = new Scheduler();
+        var pending = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.SetValue("wait", engine.Advanced.CreateHostContinuationFunction("wait", (_, _, _) => new(pending.Task)));
+        var parent = engine.Advanced.CreateScope();
+        var function = engine.Evaluate("(function() { return wait(); })", parent);
+        var task = engine.InvokeWithHostContinuationsAsync(function, JsValue.Undefined, [], parent, scheduler);
+        var module = engine.Advanced.CreateScope();
+        var checkedFrames = false;
+        engine.SetValue("fail", new ClrFunction(engine, "fail", (_, _) =>
+        {
+            var context = engine.ExecutionContext;
+            var stackCount = engine.CallStack.Count;
+            Assert.True(engine.IsEvaluationInProgress);
+            engine.DisableHostContinuations(new InvalidOperationException("injected scheduler failure"));
+            Assert.Same(context.LexicalEnvironment, engine.ExecutionContext.LexicalEnvironment);
+            Assert.Equal(stackCount, engine.CallStack.Count);
+            Assert.True(engine.IsEvaluationInProgress);
+            Assert.Same(module, engine.Advanced.CurrentInvocationScope);
+            Assert.Single(engine.HostContinuationRuns);
+            checkedFrames = true;
+            return JsValue.Undefined;
+        }), module);
+
+        Assert.Throws<InvalidOperationException>(() => engine.Execute("function initialize() { fail(); } initialize();", module));
+        Assert.True(checkedFrames);
+        Assert.Throws<InvalidOperationException>(() => task.GetAwaiter().GetResult());
+        Assert.Empty(engine.HostContinuationRuns);
+        Assert.Equal(0, engine.CallStack.Count);
+        Assert.False(engine.IsEvaluationInProgress);
+        Assert.Null(engine.ActiveHostContinuationRun);
+        Assert.Null(engine.Advanced.CurrentInvocationScope);
+    });
+
     [Fact]
     public Task FatalPhysicalContextCorruptionReleasesScopesWithoutDispose() => DedicatedThread.RunAsync(() =>
     {

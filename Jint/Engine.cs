@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -3155,9 +3155,9 @@ public sealed partial class Engine : IDisposable
     public void Dispose()
     {
         VerifyHostContinuationOwner();
-        if (_activeHostContinuationRun is not null)
+        if (_activeHostContinuationRun is not null || _synchronousScopeEntryDepth != 0)
         {
-            Throw.InvalidOperationException("The Engine cannot be disposed during a host-continuation slice.");
+            Throw.InvalidOperationException("The Engine cannot be disposed during a host-continuation slice or synchronous scoped entry.");
         }
         _hostContinuationDisposed = true;
         foreach (var run in HostContinuationRuns.ToArray())

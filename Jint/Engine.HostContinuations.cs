@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
 using Jint.Native;
@@ -118,7 +118,7 @@ public sealed partial class Engine
 
     private void DrainDisabledHostRuns()
     {
-        if (_drainingDisabledHostRuns || _activeHostContinuationRun is not null
+        if (_drainingDisabledHostRuns || _activeHostContinuationRun is not null || _synchronousScopeEntryDepth != 0
             || HostContinuationFailure is not { } failure)
         {
             return;
@@ -184,9 +184,9 @@ public sealed partial class Engine
         VerifyHostContinuationUsable();
         if (_activeHostContinuationRun is not { } run)
         {
-            if (HasHostContinuationRuns)
+            if (HasHostContinuationRuns && _synchronousScopeEntryDepth == 0)
             {
-                Throw.InvalidOperationException("This Engine has suspended host-continuation runs. Only value construction and continuation entry points are allowed on idle owner turns.");
+                Throw.InvalidOperationException("This Engine has suspended host-continuation runs. Use an explicit scoped synchronous entry or a continuation entry point on an idle owner turn.");
             }
             return;
         }
@@ -451,6 +451,10 @@ public sealed partial class Engine
     internal void ResumeHostContinuationRun(HostContinuationRun run)
     {
         VerifyHostContinuationUsable();
+        if (_synchronousScopeEntryDepth != 0)
+        {
+            Throw.InvalidOperationException("A host-continuation run cannot resume inside a synchronous scoped entry.");
+        }
         if (_hostContinuationRuns?.ContainsKey(run) != true)
         {
             Throw.InvalidOperationException(
@@ -467,7 +471,7 @@ public sealed partial class Engine
         {
             return;
         }
-        if (_activeHostContinuationRun is not null)
+        if (_activeHostContinuationRun is not null || _synchronousScopeEntryDepth != 0)
         {
             run.DeferOwnerFailure(exception, phase);
             return;
@@ -507,7 +511,7 @@ public sealed partial class Engine
 
     private void DrainDeferredHostFailures()
     {
-        if (_drainingHostFailures || _activeHostContinuationRun is not null) return;
+        if (_drainingHostFailures || _activeHostContinuationRun is not null || _synchronousScopeEntryDepth != 0) return;
         _drainingHostFailures = true;
         try
         {
