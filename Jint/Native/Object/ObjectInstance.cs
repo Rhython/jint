@@ -3350,7 +3350,7 @@ public partial class ObjectInstance : JsValue, IEquatable<ObjectInstance>
         var initValue = Undefined;
         if (initializer is not null)
         {
-            initValue = receiver._engine.Call(initializer, thisObject: receiver, Arguments.Empty);
+            initValue = receiver._engine.Call((ICallable) initializer, receiver, Arguments.Empty, expression: null);
             if (fieldRecord.InitializerFunctionName is { } functionName && initValue is Function.Function functionInstance)
             {
                 functionInstance.SetFunctionName(functionName);

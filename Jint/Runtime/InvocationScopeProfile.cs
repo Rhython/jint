@@ -8,7 +8,7 @@ using Jint.Runtime.Interop;
 namespace Jint.Runtime;
 
 /// <summary>
-/// Phase-one admission rules for explicit invocation scopes. Validation never writes to
+/// Synchronous admission rules for explicit invocation scopes. Validation never writes to
 /// AST UserData: one prepared tree can still be used by both legacy and scoped entries.
 /// </summary>
 internal static class InvocationScopeProfile
@@ -50,10 +50,6 @@ internal static class InvocationScopeProfile
             {
                 Reject("async and generator functions", engine);
             }
-            if (node is IClass { SuperClass: not null })
-            {
-                Reject("class inheritance", engine);
-            }
             if (node is VariableDeclaration { Kind: not (VariableDeclarationKind.Var or VariableDeclarationKind.Let or VariableDeclarationKind.Const) })
             {
                 Reject("resource-management declarations", engine);
@@ -67,18 +63,9 @@ internal static class InvocationScopeProfile
                 case NodeType.ExportAllDeclaration:
                 case NodeType.AwaitExpression:
                 case NodeType.YieldExpression:
-                case NodeType.TaggedTemplateExpression:
-                case NodeType.PrivateIdentifier:
-                case NodeType.StaticBlock:
-                case NodeType.PropertyDefinition:
-                case NodeType.AccessorProperty:
                 case NodeType.WithStatement:
                     Reject(node.Type.ToString(), engine);
                     break;
-            }
-            if (node is RegExpLiteral or BigIntLiteral)
-            {
-                Reject("RegExp and BigInt literals", engine);
             }
             foreach (var child in node.ChildNodes)
             {
@@ -146,10 +133,6 @@ internal static class InvocationScopeProfile
         {
             return;
         }
-        if (value is JsBigInt)
-        {
-            Reject("BigInt values", engine);
-        }
         if (value is ObjectInstance instance)
         {
             if (!ReferenceEquals(instance.Engine, engine))
@@ -161,15 +144,14 @@ internal static class InvocationScopeProfile
             if (instance is not Function && instance.GetType().Assembly == typeof(Engine).Assembly)
             {
                 var ns = instance.GetType().Namespace;
-                if (string.Equals(ns, "Jint.Native", StringComparison.Ordinal) && instance is not (JsObject or JsArray or JsArguments or JsError))
+                if (string.Equals(ns, "Jint.Native", StringComparison.Ordinal)
+                    && instance is not (JsObject or JsArray or JsArguments or JsError
+                        or JsRegExp or JsDate or JsMap or JsSet or JsWeakMap or JsWeakSet or JsWeakRef
+                        or JsArrayBuffer or JsTypedArray or JsDataView))
                 {
                     Reject("this native value type", engine);
                 }
-                if (ns is not ("Jint.Native" or "Jint.Native.Object" or "Jint.Native.Array"
-                    or "Jint.Native.String" or "Jint.Native.Number" or "Jint.Native.Boolean"
-                    or "Jint.Native.Function" or "Jint.Native.Error" or "Jint.Native.Iterator"
-                    or "Jint.Native.Global" or "Jint.Native.Math" or "Jint.Native.Json"
-                    or "Jint.Native.Reflect" or "Jint.Runtime.Interop"))
+                if (ns is not ("Jint.Native" or "Jint.Runtime.Interop") && !IsSynchronousNativeOwner(instance.GetType()))
                 {
                     Reject("this native value type", engine);
                 }
@@ -189,41 +171,47 @@ internal static class InvocationScopeProfile
         {
             Reject("Array.fromAsync", engine);
         }
-        if ((ns is "Jint.Native.Array" or "Jint.Native.Number" && string.Equals(operation, "toLocaleString", StringComparison.Ordinal))
-            || (string.Equals(ns, "Jint.Native.String", StringComparison.Ordinal) && operation is "localeCompare" or "toLocaleLowerCase" or "toLocaleUpperCase"))
+        if (string.Equals(ns, "Jint.Native.Atomics", StringComparison.Ordinal) && string.Equals(operation, "waitAsync", StringComparison.Ordinal))
         {
-            Reject("locale-dependent operations", engine);
+            Reject("Atomics.waitAsync", engine);
         }
-        switch (ns)
+        if (!IsSynchronousNativeOwner(owner))
         {
-            case "Jint.Native.Object":
-            case "Jint.Native.Array":
-            case "Jint.Native.String":
-            case "Jint.Native.Number":
-            case "Jint.Native.Boolean":
-            case "Jint.Native.Math":
-            case "Jint.Native.Json":
-            case "Jint.Native.Global":
-            case "Jint.Native.Function":
-            case "Jint.Native.Error":
-            case "Jint.Native.Reflect":
-                return;
-            case "Jint.Native.Iterator":
-                // Built-in iteration is in the initial profile; the Iterator constructor
-                // and proposal/helper operations do not follow from admitting for-of.
-                var intrinsicOwner = owner;
-                while (intrinsicOwner?.DeclaringType is { } declaringType)
-                {
-                    intrinsicOwner = declaringType;
-                }
-                if (intrinsicOwner == typeof(Jint.Native.Iterator.IteratorPrototype)
-                    && operation is "next" or "return" or "[Symbol.iterator]")
-                {
-                    return;
-                }
-                break;
+            Reject("this native operation", engine);
         }
-        Reject("this native operation", engine);
+    }
+
+    // Scopes protect the binding overlay, not the object graph or intrinsic state.
+    // Synchronous built-ins may share mutable state just like ordinary nested objects.
+    // Keep delayed jobs and async iterator machinery outside this profile.
+    private static bool IsSynchronousNativeOwner(Type? owner)
+    {
+        if (string.Equals(owner?.Namespace, "Jint.Native.Iterator", StringComparison.Ordinal))
+        {
+            while (owner!.DeclaringType is { } declaringType) owner = declaringType;
+            return owner == typeof(Jint.Native.Iterator.IteratorConstructor)
+                || owner == typeof(Jint.Native.Iterator.IteratorPrototype)
+                || owner == typeof(Jint.Native.Iterator.IteratorInstance)
+                || owner == typeof(Jint.Native.Iterator.IteratorResult)
+                || owner == typeof(Jint.Native.Iterator.IteratorHelper)
+                || owner == typeof(Jint.Native.Iterator.IteratorHelperPrototype)
+                || owner == typeof(Jint.Native.Iterator.WrapForValidIterator)
+                || owner == typeof(Jint.Native.Iterator.WrapForValidIteratorPrototype)
+                || owner == typeof(Jint.Native.Iterator.ConcatIterator)
+                || owner == typeof(Jint.Native.Iterator.ZipIterator)
+                || owner.IsSubclassOf(typeof(Jint.Native.Iterator.IteratorInstance))
+                || owner.IsSubclassOf(typeof(Jint.Native.Iterator.IteratorHelper));
+        }
+        return owner?.Namespace is "Jint.Native.Object" or "Jint.Native.Array"
+            or "Jint.Native.String" or "Jint.Native.Number" or "Jint.Native.Boolean"
+            or "Jint.Native.Function" or "Jint.Native.Error" or "Jint.Native.AggregateError"
+            or "Jint.Native.SuppressedError" or "Jint.Native.Global" or "Jint.Native.Math"
+            or "Jint.Native.Json" or "Jint.Native.Reflect" or "Jint.Native.RegExp"
+            or "Jint.Native.BigInt" or "Jint.Native.Symbol" or "Jint.Native.Date"
+            or "Jint.Native.Map" or "Jint.Native.Set" or "Jint.Native.WeakMap"
+            or "Jint.Native.WeakSet" or "Jint.Native.WeakRef" or "Jint.Native.Intl"
+            or "Jint.Native.Temporal" or "Jint.Native.ArrayBuffer" or "Jint.Native.SharedArrayBuffer"
+            or "Jint.Native.TypedArray" or "Jint.Native.DataView" or "Jint.Native.Atomics";
     }
 
     private static void Reject(string feature, Engine? engine = null)

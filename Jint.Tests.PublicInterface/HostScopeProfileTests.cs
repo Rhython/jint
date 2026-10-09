@@ -27,13 +27,7 @@ public sealed class HostScopeProfileTests
     [InlineData("async function later() {}")]
     [InlineData("function* later() { yield 1; }")]
     [InlineData("const later = async () => 1;")]
-    [InlineData("class Later { #value = 1; }")]
-    [InlineData("class Later extends Object {}")]
-    [InlineData("class Later { static { effect(); } }")]
-    [InlineData("function later() { return String.raw`text`; }")]
     [InlineData("function later() { return import('later'); }")]
-    [InlineData("const later = /text/;")]
-    [InlineData("const later = 1n;")]
     [InlineData("{ using resource = {[Symbol.dispose]() { effect(); }}; }")]
     public void UnsupportedSyntaxRejectsBeforeDeclarationsOrEffects(string code)
     {
@@ -68,20 +62,12 @@ public sealed class HostScopeProfileTests
     [InlineData("const resolve = Promise.resolve; resolve.call(Promise, 1)")]
     [InlineData("[1].map(Promise.resolve.bind(Promise))")]
     [InlineData("const make = ShadowRealm; new make()")]
-    [InlineData("const make = Map; new make()")]
-    [InlineData("const make = Set; new make()")]
-    [InlineData("const make = Date; new make()")]
-    [InlineData("const make = Intl.NumberFormat; new make()")]
-    [InlineData("const make = Symbol; make('x')")]
-    [InlineData("[1].values().map(x => { effect(); return x; })")]
+    [InlineData("const make = FinalizationRegistry; new make(effect)")]
+    [InlineData("AsyncIterator.from({get next() {effect(); return function() {};}})")]
+    [InlineData("Atomics.waitAsync({get length() {effect(); return 0;}}, 0, 0)")]
+    [InlineData("Object.defineProperty(Atomics.waitAsync, 'name', {value: 'load'}); Atomics.waitAsync(effect(), 0, 0)")]
     [InlineData("Array.fromAsync({get length() { effect(); return 0; }})")]
     [InlineData("Object.defineProperty(Array.fromAsync, 'name', {value: 'from'}); Array.fromAsync({get length() { effect(); return 0; }})")]
-    [InlineData("Object.defineProperty(Iterator.prototype.forEach, 'name', {value: 'next'}); [1].values().forEach(effect)")]
-    [InlineData("Array.of.call(Date, 1)")]
-    [InlineData("Array.from.call(Date, {get length() { effect(); return 0; }})")]
-    [InlineData("const a=[1]; a.constructor = {[Symbol.species]: Date}; a.map(x => {effect(); return x;})")]
-    [InlineData("(1).toLocaleString('en', {get style() {effect(); return 'decimal';}})")]
-    [InlineData("'a'.localeCompare('b', 'en', {get usage() {effect(); return 'sort';}})")]
     public void AliasedUnsupportedOperationsRejectBeforeTheirNativeEffects(string code)
     {
         var engine = CreateEngine();
@@ -229,7 +215,7 @@ public sealed class HostScopeProfileTests
     public void WarmLexicalNativeFastCallCannotBypassScopedProfile()
     {
         var engine = CreateEngine();
-        var function = engine.Evaluate("(function() { return Date.now(); })");
+        var function = engine.Evaluate("(function() { return Promise.resolve(1); })");
         for (var i = 0; i < 5; i++) engine.Call(function);
         var scope = engine.Advanced.CreateScope();
 
@@ -306,9 +292,6 @@ public sealed class HostScopeProfileTests
     }
 
     [Theory]
-    [InlineData("1n", "legacyValue + legacyValue")]
-    [InlineData("new Date()", "legacyValue.toString()")]
-    [InlineData("new Map()", "legacyValue.size")]
     [InlineData("Promise.resolve(1)", "legacyValue.then(() => {})")]
     [InlineData("AsyncIterator.from({next() {return {done:true};}})", "legacyValue.next()")]
     public void DeferredLegacyValuesRejectAtScopedConsumption(string valueSource, string code)
@@ -349,13 +332,9 @@ public sealed class HostScopeProfileTests
     }
 
     [Theory]
-    [InlineData("class extends class Base {constructor() {effect();}} {}", "new klass()")]
-    [InlineData("class {#method() {} constructor() {effect();}}", "new klass()")]
-    [InlineData("class {#value = 1; constructor() {effect();}}", "new klass()")]
-    [InlineData("class {value = 1; constructor() {effect();}}", "new klass()")]
-    [InlineData("class {static value = 1; constructor() {effect();}}", "new klass()")]
-    [InlineData("class {#value = 1; method() {effect();}}", "klass.prototype.method()")]
-    [InlineData("class {#value = 1; static method() {effect();}}", "klass.method()")]
+    [InlineData("class { async later() {} constructor() {effect();}}", "new klass()")]
+    [InlineData("class { *later() {} method() {effect();}}", "klass.prototype.method()")]
+    [InlineData("class { async later() {} static method() {effect();}}", "klass.method()")]
     public void LegacyClassCallablesRetainEnclosingProfileMetadata(string classSource, string code)
     {
         var engine = CreateEngine();
@@ -375,6 +354,11 @@ public sealed class HostScopeProfileTests
     [InlineData("var checker = {[Symbol.hasInstance]:foreignFunction};", "({}) instanceof checker")]
     [InlineData("var iterator={next:foreignFunction}; var iterable={[Symbol.iterator]() {return iterator;}};", "Array.from(iterable)")]
     [InlineData("var iterator={next() {return {value:1, done:false};}, return:foreignFunction}; var iterable={[Symbol.iterator]() {return iterator;}};", "for (const value of iterable) break;")]
+    [InlineData("", "foreignFunction`text`")]
+    [InlineData("", "new Map([['x', 1]]).forEach(foreignFunction)")]
+    [InlineData("", "new Uint8Array([1]).map(foreignFunction)")]
+    [InlineData("", "'x'.replace(/x/, foreignFunction)")]
+    [InlineData("", "Iterator.from([1]).map(foreignFunction).toArray()")]
     public void ExistingForeignProtocolCallbacksRejectBeforeExecution(string setup, string code)
     {
         var engine = CreateEngine();
