@@ -10,6 +10,7 @@ namespace Jint;
 public partial class Engine
 {
     private ScopeEntryEnvelope? _scopeEntryEnvelope;
+    private int _synchronousScopeEntryDepth;
 
     internal void TrackHostInvocationCache(IHostContinuationCache cache)
     {
@@ -57,6 +58,7 @@ public partial class Engine
     public JsValue Evaluate(string code, JsScope scope, string? source = null)
     {
         ValidateInvocationScope(scope);
+        VerifyScopedExecutionEntry();
         var script = _defaultParser.ParseScriptGuarded(Realm, code, source: source ?? "<anonymous>", strict: _isStrict);
         return Evaluate(new Prepared<Script>(script, _defaultParser.Options), scope);
     }
@@ -69,11 +71,15 @@ public partial class Engine
     }
 
     /// <summary>Evaluates a prepared script with an explicit global property overlay.</summary>
+    /// <remarks>
+    /// Suspended host-continuation runs permit this synchronous entry on an idle owner turn.
+    /// Reentry from an executing slice or callback is rejected while such runs are pending.
+    /// </remarks>
     public JsValue Evaluate(in Prepared<Script> preparedScript, JsScope scope)
     {
         ValidateInvocationScope(scope);
         VerifyScopedExecutionEntry();
-        using var envelope = EnterScopeEntryEnvelope(scope);
+        using var envelope = EnterScopeEntryEnvelope(scope, synchronousEntry: true);
         return ExecuteForCompletion(in preparedScript, scope);
     }
 
@@ -88,15 +94,14 @@ public partial class Engine
     public JsValue GetValue(string name, JsScope scope)
     {
         ValidateInvocationScope(scope);
-        VerifyHostContinuationThreadAccess();
-        if (ActiveHostContinuationRun is not null)
+        VerifyScopedExecutionEntry();
+        using var envelope = EnterScopeEntryEnvelope(scope, synchronousEntry: true);
+        return ExecuteWithConstraints(Options.Strict, () =>
         {
-            Throw.InvalidOperationException("Getter-capable Engine entry is not allowed during a host-continuation slice.");
-        }
-        using var envelope = EnterScopeEntryEnvelope(scope);
-        var value = scope.GlobalObject.Get(name);
-        InvocationScopeProfile.ValidateValue(this, value);
-        return value;
+            var value = scope.GlobalObject.Get(name);
+            InvocationScopeProfile.ValidateValue(this, value);
+            return value;
+        });
     }
 
     /// <summary>Installs an own data property on an explicit scope.</summary>
@@ -119,6 +124,10 @@ public partial class Engine
         => Call(callable, scope, JsValue.Undefined, arguments);
 
     /// <summary>Calls a function with an explicit invocation scope and this value.</summary>
+    /// <remarks>
+    /// May be used for synchronous initialization between suspended host-continuation slices.
+    /// This entry cannot suspend and does not resume or replace any pending run.
+    /// </remarks>
     public JsValue Call(JsValue callable, JsScope scope, JsValue thisObject, JsCallArguments arguments)
     {
         ValidateInvocationScope(scope);
@@ -126,7 +135,7 @@ public partial class Engine
         ValidateScopedValue(callable);
         ValidateScopedValue(thisObject);
         foreach (var argument in arguments) ValidateScopedValue(argument);
-        using var envelope = EnterScopeEntryEnvelope(scope);
+        using var envelope = EnterScopeEntryEnvelope(scope, synchronousEntry: true);
         return ExecuteWithConstraints(Options.Strict, () =>
         {
             InvocationScopeProfile.ValidateCallable(this, callable);
@@ -149,16 +158,22 @@ public partial class Engine
 
     private void VerifyScopedExecutionEntry()
     {
-        VerifyHostContinuationThreadAccess();
+        VerifyHostContinuationUsable();
         if (ActiveHostContinuationRun is not null)
         {
             Throw.InvalidOperationException("Public Engine execution reentry is not allowed during a host-continuation slice.");
         }
+        if (HasHostContinuationRuns
+            && (IsEvaluationInProgress || _synchronousScopeEntryDepth != 0 || HasPendingAsyncOperations
+                || _hostContinuationModuleActive || !_eventLoop.IsEmpty))
+        {
+            Throw.InvalidOperationException("Scoped synchronous execution with suspended runs requires an idle owner turn and an empty microtask queue.");
+        }
     }
 
-    internal ScopeEntryEnvelope EnterScopeEntryEnvelope(JsScope? scope)
+    internal ScopeEntryEnvelope EnterScopeEntryEnvelope(JsScope? scope, bool synchronousEntry = false)
     {
-        var envelope = new ScopeEntryEnvelope(this, scope, _scopeEntryEnvelope);
+        var envelope = new ScopeEntryEnvelope(this, scope, _scopeEntryEnvelope, synchronousEntry);
         _scopeEntryEnvelope = envelope;
         return envelope;
     }
@@ -168,12 +183,15 @@ public partial class Engine
         private Engine? _engine;
         private ScopeEntryEnvelope? _previous;
         private HashSet<IHostContinuationCache>? _caches;
+        private readonly bool _synchronousEntry;
 
-        internal ScopeEntryEnvelope(Engine engine, JsScope? scope, ScopeEntryEnvelope? previous)
+        internal ScopeEntryEnvelope(Engine engine, JsScope? scope, ScopeEntryEnvelope? previous, bool synchronousEntry)
         {
             _engine = engine;
             Scope = scope;
             _previous = previous;
+            _synchronousEntry = synchronousEntry;
+            if (synchronousEntry) engine._synchronousScopeEntryDepth++;
         }
 
         internal JsScope? Scope { get; private set; }
@@ -189,7 +207,8 @@ public partial class Engine
             {
                 return;
             }
-            _engine._scopeEntryEnvelope = _previous;
+            var engine = _engine;
+            engine._scopeEntryEnvelope = _previous;
             try
             {
                 if (_caches is not null)
@@ -209,6 +228,14 @@ public partial class Engine
                 _engine = null;
                 _previous = null;
                 Scope = null;
+                if (_synchronousEntry)
+                {
+                    engine._synchronousScopeEntryDepth--;
+                    // A sibling can fail while this synchronous entry runs. Release its
+                    // saved frames only after our context, scope and caches are unwound.
+                    engine.DrainDisabledHostRuns();
+                    engine.DrainDeferredHostFailures();
+                }
             }
         }
     }

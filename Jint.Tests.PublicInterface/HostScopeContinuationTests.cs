@@ -9,7 +9,7 @@ using Jint.Runtime.Continuations;
 
 namespace Jint.Tests.PublicInterface;
 
-public sealed class HostScopeContinuationTests
+public sealed partial class HostScopeContinuationTests
 {
     [Fact]
     public Task ReverseMultiWaitRunsKeepScopeThroughLexicalBridgeAndAllConverters() => DedicatedThread.RunAsync(() =>

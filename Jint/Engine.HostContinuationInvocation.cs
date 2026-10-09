@@ -136,9 +136,10 @@ public sealed partial class Engine
 
     internal void RejectSharedRunAsyncBoundary()
     {
-        if (_activeHostContinuationRun?.Function is not null)
+        if (_activeHostContinuationRun?.Function is not null
+            || (HasHostContinuationRuns && _synchronousScopeEntryDepth != 0))
         {
-            Throw.TypeError(Realm, "Promise, async and generator execution cannot be mixed with a shared function continuation run.");
+            Throw.TypeError(Realm, "Promise, async and generator execution cannot be mixed with a shared function continuation run or its synchronous scoped initialization.");
         }
     }
 

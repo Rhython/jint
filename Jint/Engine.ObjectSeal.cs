@@ -15,7 +15,7 @@ public partial class Engine
         /// </summary>
         public ObjectInstance SealObject(ObjectInstance target)
         {
-            _engine.VerifyHostContinuationThreadAccess();
+            VerifyObjectSealAccess();
             if (target is null)
             {
                 Throw.ArgumentNullException(nameof(target));
@@ -31,7 +31,7 @@ public partial class Engine
         /// <summary>Returns whether the object has the fork's irreversible, shallow write protection.</summary>
         public bool IsObjectSealed(ObjectInstance target)
         {
-            _engine.VerifyHostContinuationThreadAccess();
+            VerifyObjectSealAccess();
             if (target is null)
             {
                 Throw.ArgumentNullException(nameof(target));
@@ -41,6 +41,17 @@ public partial class Engine
                 Throw.InvalidOperationException("The object belongs to a different engine.");
             }
             return target.IsForkSealed;
+        }
+
+        private void VerifyObjectSealAccess()
+        {
+            // Publishing a freshly initialized scoped catalog is owner-thread work;
+            // suspended siblings do not prevent shallow protection of that catalog.
+            _engine.VerifyHostContinuationUsable();
+            if (_engine.ActiveHostContinuationRun is not null)
+            {
+                _engine.VerifyHostContinuationThreadAccess();
+            }
         }
     }
 }

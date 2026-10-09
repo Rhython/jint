@@ -46,3 +46,18 @@ Console.WriteLine(engine.GetValue("count", parent).AsNumber()); // 10
 - 支持同步执行不等于支持在该处挂起：getter、参数默认值、constructor 和 native callback 内不能等待宿主操作，会在操作启动前被拒绝。
 - 正则、BigInt、Symbol、Map／Set、弱集合、Date／Intl／Temporal、类型化数组、同步 Atomics、同步迭代器 helpers、类和标签模板可以同步使用；这些对象的内部状态按同 Engine 的常规语义共享，不按 Scope 复制，也不支持 `SealObject`。
 - 类的继承表达式和计算键、字段初始化内不能挂起。
+
+## 有挂起 run 时加载脚本
+
+存在挂起 run 时，owner 线程可在空闲 turn 用带 Scope 的 `Execute`、`Evaluate`、`Call` 和 `GetValue` 同步初始化新的脚本函数，再 seal 其导出并启动新的 run。已挂起的函数和执行帧不受影响。
+
+```csharp
+var scope = engine.Advanced.CreateScope();
+var wrapper = engine.Evaluate(Engine.PrepareScript(
+    "(function(exports) { exports.answer = () => 42; return exports; })"), scope);
+var exports = new JsObject(engine);
+engine.Call(wrapper, scope, JsValue.Undefined, [exports]);
+engine.Advanced.SealObject(exports);
+```
+
+初始化过程不能挂起，也不能从 JS 回调中重入；不带 Scope 的入口、模块操作和未清空的微任务队列仍会被拒绝。初始化失败不回滚已执行的写入，也不影响其他 run。同步执行期间收到其他 run 的取消或故障时，清理会延后到该次执行完全退出。
