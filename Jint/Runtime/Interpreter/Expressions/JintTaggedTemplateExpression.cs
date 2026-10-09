@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 using Jint.Native;
 using Jint.Native.Function;
 using Jint.Native.Object;
@@ -59,6 +59,7 @@ internal sealed class JintTaggedTemplateExpression : JintExpression
                 Throw.TypeError(engine.Realm, "Argument must be callable");
             }
             tagger = taggerCandidate;
+            InvocationScopeProfile.ValidateCallable(engine, (JsValue) tagger);
 
             // https://tc39.es/ecma262/#sec-evaluatecall steps 1-2: property references call with
             // GetThisValue (the receiver, or [[ThisValue]] for super tags), environment references
@@ -116,6 +117,12 @@ internal sealed class JintTaggedTemplateExpression : JintExpression
         }
         suspendable?.Data.Clear(this);
 
+        if (engine.InvocationScopeInput is not null)
+        {
+            InvocationScopeProfile.ValidateValue(engine, thisObject);
+            foreach (var argument in args) InvocationScopeProfile.ValidateValue(engine, argument);
+        }
+
         if (ScriptFunction.CanPrepareTailCall(context, _isTailPosition)
             && tagger is ScriptFunction tailTarget)
         {
@@ -129,7 +136,9 @@ internal sealed class JintTaggedTemplateExpression : JintExpression
 
         try
         {
-            return tagger.Call(thisObject, args);
+            var result = tagger.Call(thisObject, args);
+            InvocationScopeProfile.ValidateValue(engine, result);
+            return result;
         }
         finally
         {

@@ -44,3 +44,5 @@ Console.WriteLine(engine.GetValue("count", parent).AsNumber()); // 10
 - 同一 Engine、同一 owner 线程；传入其他 Engine 的值会被拒绝。
 - 带 Scope 的执行不支持 Proxy、Promise、async／generator、模块、动态代码、`with` 和资源管理声明，遇到时明确拒绝。
 - 支持同步执行不等于支持在该处挂起：getter、参数默认值、constructor 和 native callback 内不能等待宿主操作，会在操作启动前被拒绝。
+- 正则、BigInt、Symbol、Map／Set、弱集合、Date／Intl／Temporal、类型化数组、同步 Atomics、同步迭代器 helpers、类和标签模板可以同步使用；这些对象的内部状态按同 Engine 的常规语义共享，不按 Scope 复制，也不支持 `SealObject`。
+- 类的继承表达式和计算键、字段初始化内不能挂起。

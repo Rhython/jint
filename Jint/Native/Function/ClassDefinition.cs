@@ -1,5 +1,6 @@
 using Jint.Native.Object;
 using Jint.Runtime;
+using Jint.Runtime.Continuations;
 using Jint.Runtime.Descriptors;
 using Jint.Runtime.Environments;
 using Jint.Runtime.Interop;
@@ -61,12 +62,18 @@ internal sealed class ClassDefinition
         // enclosing frame may be strict or a generator, and computed keys can be yield expressions
         // that suspend and re-enter.
         var previousStrict = context.Engine.ReplaceTopStrict(true);
+        // Heritage and computed keys run in the enclosing frame, but this algorithm
+        // does not preserve partial class construction across an implicit host wait.
+        var frame = context.Engine.ExecutionContext.Suspendable as HostContinuationFrame;
+        var previousReason = frame?.EffectRejectionReason;
+        if (frame is not null) frame.EffectRejectionReason ??= "evaluating a class definition";
         try
         {
             return BuildConstructorCore(context, env, classBinding);
         }
         finally
         {
+            if (frame is not null) frame.EffectRejectionReason = previousReason;
             context.Engine.ReplaceTopStrict(previousStrict);
         }
     }
@@ -300,12 +307,12 @@ internal sealed class ClassDefinition
                             var wrappedInit = new ClrFunction(engine, engine.Realm, "", (thisObj, _) =>
                             {
                                 var initValue = originalInit is not null
-                                    ? engine.Call(originalInit, thisObj, Arguments.Empty)
+                                    ? engine.Call((ICallable) originalInit, thisObj, Arguments.Empty, expression: null)
                                     : JsValue.Undefined;
 
                                 for (var j = 0; j < capturedInits.Length; j++)
                                 {
-                                    initValue = engine.Call((JsValue) capturedInits[j], thisObj, new JsValue[] { initValue });
+                                    initValue = engine.Call(capturedInits[j], thisObj, new JsValue[] { initValue }, expression: null);
                                 }
                                 return initValue;
                             }, 0, PropertyFlag.Configurable);
@@ -471,7 +478,7 @@ internal sealed class ClassDefinition
                 {
                     for (var j = 0; j < capturedInits.Length; j++)
                     {
-                        engine.Call((JsValue) capturedInits[j], thisObj, Arguments.Empty);
+                        engine.Call(capturedInits[j], thisObj, Arguments.Empty, expression: null);
                     }
                     return JsValue.Undefined;
                 }, 0, PropertyFlag.Configurable);
@@ -528,7 +535,7 @@ internal sealed class ClassDefinition
                 }
 
                 var decoratorContext = CreateDecoratorContext(engine, "class", new JsString(_className ?? classBinding ?? ""), isStatic: false, isPrivate: false, classExtraInitializers);
-                var result = engine.Call((JsValue) callable, JsValue.Undefined, new JsValue[] { classValue, decoratorContext });
+                var result = engine.Call(callable, JsValue.Undefined, new JsValue[] { classValue, decoratorContext }, expression: null);
 
                 if (!result.IsUndefined())
                 {
@@ -746,6 +753,11 @@ internal sealed class ClassDefinition
 
         protected override object Accept(AstVisitor visitor) => throw new NotImplementedException();
 
+        protected override IEnumerator<Node> GetChildNodes()
+        {
+            yield return _statement;
+        }
+
         public Identifier? Id => null;
 
         public ref readonly NodeList<Node> Params => ref _nodeList;
@@ -790,6 +802,11 @@ internal sealed class ClassDefinition
         }
 
         protected override object Accept(AstVisitor visitor) => throw new NotImplementedException();
+
+        protected override IEnumerator<Node> GetChildNodes()
+        {
+            yield return _statement;
+        }
 
         public Identifier? Id => null;
         public ref readonly NodeList<Node> Params => ref _params;
@@ -1019,7 +1036,7 @@ internal sealed class ClassDefinition
             }
 
             var context = CreateDecoratorContext(engine, kind, name, isStatic, isPrivate, extraInitializers);
-            var result = engine.Call((JsValue) callable, JsValue.Undefined, new JsValue[] { value, context });
+            var result = engine.Call(callable, JsValue.Undefined, new JsValue[] { value, context }, expression: null);
 
             if (!result.IsUndefined())
             {
@@ -1061,7 +1078,7 @@ internal sealed class ClassDefinition
             }
 
             var context = CreateDecoratorContext(engine, "field", name, isStatic, isPrivate, extraInitializers);
-            var result = engine.Call((JsValue) callable, JsValue.Undefined, new JsValue[] { JsValue.Undefined, context });
+            var result = engine.Call(callable, JsValue.Undefined, new JsValue[] { JsValue.Undefined, context }, expression: null);
 
             if (!result.IsUndefined())
             {
@@ -1085,12 +1102,12 @@ internal sealed class ClassDefinition
             var wrappedInitializer = new ClrFunction(engine, engine.Realm, "", (thisObj, _) =>
             {
                 var initValue = originalInitializer is not null
-                    ? engine.Call(originalInitializer, thisObj, Arguments.Empty)
+                    ? engine.Call((ICallable) originalInitializer, thisObj, Arguments.Empty, expression: null)
                     : JsValue.Undefined;
 
                 for (var j = 0; j < capturedInits.Length; j++)
                 {
-                    initValue = engine.Call((JsValue) capturedInits[j], thisObj, new JsValue[] { initValue });
+                    initValue = engine.Call(capturedInits[j], thisObj, new JsValue[] { initValue }, expression: null);
                 }
                 return initValue;
             }, 0, PropertyFlag.Configurable);
@@ -1138,7 +1155,7 @@ internal sealed class ClassDefinition
             valueObj.FastSetDataProperty("get", currentGetter);
             valueObj.FastSetDataProperty("set", currentSetter);
 
-            var result = engine.Call((JsValue) callable, JsValue.Undefined, new JsValue[] { valueObj, context });
+            var result = engine.Call(callable, JsValue.Undefined, new JsValue[] { valueObj, context }, expression: null);
 
             if (!result.IsUndefined())
             {
@@ -1203,7 +1220,7 @@ internal sealed class ClassDefinition
         if (initializers is null) return;
         for (var i = 0; i < initializers.Count; i++)
         {
-            engine.Call((JsValue) initializers[i], target, Arguments.Empty);
+            engine.Call(initializers[i], target, Arguments.Empty, expression: null);
         }
     }
 }

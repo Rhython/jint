@@ -247,6 +247,15 @@ public sealed class HostScopeContinuationTests
     [InlineData("function run() { return [1].map(wait); }")]
     [InlineData("function run() { return wait.call(null); }")]
     [InlineData("function run() { function C() { wait(); } return new C(); }")]
+    [InlineData("function run() { return 'x'.replace(/x/, wait); }")]
+    [InlineData("function run() { return new Map([['x', 1]]).forEach(wait); }")]
+    [InlineData("function run() { return new Uint8Array([1]).map(wait); }")]
+    [InlineData("function run() { return Iterator.from([1]).map(wait).toArray(); }")]
+    [InlineData("function run() { return wait`text`; }")]
+    [InlineData("function run() { class C extends wait() {} return C; }")]
+    [InlineData("function run() { class C { [wait()]() {} } return C; }")]
+    [InlineData("function run() { class C { static value = wait(); } return C; }")]
+    [InlineData("function run() { class C { value = wait(); } return new C(); }")]
     public Task UnsupportedScopedEffectIsRejectedBeforeRequestConversion(string source) => DedicatedThread.RunAsync(() =>
     {
         using var engine = new Engine();
@@ -272,7 +281,6 @@ public sealed class HostScopeContinuationTests
     [InlineData("var alias = Function; return alias(effect());")]
     [InlineData("var alias = Promise.resolve; return alias(effect());")]
     [InlineData("var alias = Proxy.revocable; return alias(effect(), {});")]
-    [InlineData("var alias = Symbol; return alias(effect());")]
     public Task UnsupportedContinuationAliasRejectsBeforeArgumentEffects(string body) => DedicatedThread.RunAsync(() =>
     {
         using var engine = new Engine();
@@ -285,6 +293,58 @@ public sealed class HostScopeContinuationTests
         var result = engine.InvokeWithHostContinuationsAsync(engine.GetValue("run", parent), JsValue.Undefined, [], child, scheduler);
         Assert.Throws<NotSupportedException>(() => result.GetAwaiter().GetResult());
         Assert.Equal(0, effects);
+        Assert.Null(engine.Advanced.CurrentInvocationScope);
+        Assert.Null(engine.HostContinuationFailure);
+    });
+
+    [Fact]
+    public Task CommonBuiltInsSurviveInterleavedScopedWaits() => DedicatedThread.RunAsync(() =>
+    {
+        using var engine = new Engine();
+        using var scheduler = new OwnerScheduler();
+        var pending = new Dictionary<string, TaskCompletionSource<int>>();
+        engine.SetValue("wait", engine.Advanced.CreateHostContinuationFunction<string, int>(
+            "wait", static (_, args) => args[0].AsString(),
+            (id, _) =>
+            {
+                var source = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+                pending.Add(id, source);
+                return new ValueTask<int>(source.Task);
+            }, static (_, value) => value));
+        var parent = engine.Advanced.CreateScope();
+        engine.Execute("""
+            var shared = new Map();
+            function tag(parts, value) { return parts[0] + value; }
+            function run() {
+                const pattern = /a/g;
+                const local = new Map([['id', runId]]);
+                const bytes = new Uint8Array([1, 2]);
+                const big = 3n;
+                class Base { value() { return runId; } }
+                class Child extends Base { #id = runId; value() { return this.#id + super.value(); } }
+                const instance = new Child();
+                pattern.test('aa');
+                shared.set(runId, 'started');
+                const reply = tag`reply:${wait(runId)}`;
+                pattern.test('aa');
+                shared.set(runId, reply);
+                return [local.get('id'), instance.value(), pattern.lastIndex,
+                    bytes.map(x => x + 1).join(','), big + 1n, reply,
+                    'x'.replace(/x/, () => runId)].join(':');
+            }
+            """, parent);
+        var function = engine.GetValue("run", parent);
+        var a = Child(engine, parent, "A");
+        var b = Child(engine, parent, "B");
+        var taskA = engine.InvokeWithHostContinuationsAsync(function, JsValue.Undefined, [], a, scheduler, static (_, v) => v.AsString());
+        var taskB = engine.InvokeWithHostContinuationsAsync(function, JsValue.Undefined, [], b, scheduler, static (_, v) => v.AsString());
+        pending["B"].SetResult(2);
+        scheduler.RunUntil(() => taskB.IsCompleted);
+        pending["A"].SetResult(1);
+        scheduler.RunUntil(() => taskA.IsCompleted);
+        Assert.Equal("A:AA:2:2,3:4:reply:1:A", taskA.GetAwaiter().GetResult());
+        Assert.Equal("B:BB:2:2,3:4:reply:2:B", taskB.GetAwaiter().GetResult());
+        Assert.Equal("reply:1,reply:2", engine.Evaluate("[shared.get('A'), shared.get('B')].join(',')", parent).AsString());
         Assert.Null(engine.Advanced.CurrentInvocationScope);
         Assert.Null(engine.HostContinuationFailure);
     });

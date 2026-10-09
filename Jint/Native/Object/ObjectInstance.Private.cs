@@ -133,7 +133,7 @@ public partial class ObjectInstance
                 Throw.TypeError(_engine.Realm, $"'#{property}' was defined without a setter");
             }
 
-            _engine.Call(setter, this, [value]);
+            _engine.Call((ICallable) setter, this, [value], expression: null);
         }
     }
 
