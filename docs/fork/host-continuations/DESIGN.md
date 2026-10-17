@@ -86,6 +86,8 @@ CreateHostContinuationFunction<TRequest, TResult>(
 
 方法解析并绑定完成后，在调用方法体前检查声明的 awaitable 类型和资格。可能接管 awaitable 本体的自定义 converter 优先，保守退回原转换路径。自动模式取得方法的一次执行结果后，把 CLR awaitable 交给原 `HostOperation`，不是再次调用 handler。适配器只缓存声明类型的反射元数据；后台等待 CLR 结果，owner 线程以声明的结果类型执行现有转换器。
 
+`Engine.Advanced.CreateHostAwaitableFunction<TResult>` 创建的内部 `HostAwaitableFunction` 把宿主委托当作声明返回 `TResult` 的实例方法：调用前的准入判断与调用后的结果处理由 `HostAwaitableAdapter.ForHostCall`／`CompleteHostCall` 提供，`MethodInfoFunction` 使用同一对方法，`JintCallExpression` 同样只对直接调用传入当前 frame。
+
 continuation 专用调用逻辑与普通脚本 frame 实现分别放在 `JintCallExpression.HostContinuations.cs`、`ScriptFunction.HostContinuations.cs`；interop 接口在 `MethodInfoFunction.HostContinuations.cs`。上游热点文件只保留入口和少量钩子，普通 fast/register/leaf/tail-call 及模块图算法不因文件隔离而改写。文件隔离可降低补丁维护面，但不消除未来上游对同一协议的语义冲突。
 
 ## 3. 执行状态机

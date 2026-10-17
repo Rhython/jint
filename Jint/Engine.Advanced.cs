@@ -709,6 +709,69 @@ public partial class Engine
         }
 
         /// <summary>
+        /// Creates a host function that behaves exactly like a reflected CLR instance method whose
+        /// declared return type is <typeparamref name="TResult"/>, for hosts that bind arguments
+        /// themselves (for example source-generated wrappers) instead of going through reflection.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <paramref name="invoke"/> runs synchronously at the call site with the receiver and the
+        /// argument array; it must not retain the array. When <typeparamref name="TResult"/> is
+        /// <c>Task</c>, <c>Task&lt;T&gt;</c>, <c>ValueTask</c> or <c>ValueTask&lt;T&gt;</c>, a direct call
+        /// inside a host-continuation run suspends the script until the returned awaitable completes,
+        /// with the same admission, effect-boundary, conversion, cancellation and failure rules as a
+        /// reflected CLR method; outside such a run, or for any other type, the result is converted with
+        /// <see cref="JsValue.FromObjectWithType"/> using <typeparamref name="TResult"/>. The exception, as
+        /// for a reflected method, is a scoped synchronous entry: there a call whose declared return type is
+        /// awaitable throws an <c>Error</c> before <paramref name="invoke"/> runs instead of converting.
+        /// </para>
+        /// <para>
+        /// A <see cref="JavaScriptException"/> thrown by <paramref name="invoke"/> propagates unchanged,
+        /// keeping its error type, and never reaches <see cref="Options.InteropOptions.ExceptionHandler"/>
+        /// (a reflected method body's would, so a logging handler does not see it). Inside a
+        /// host-continuation run it is still recorded once as an operation-phase failure diagnostic, even
+        /// when the script catches it, including the <c>TypeError</c> of an argument conversion done by
+        /// <paramref name="invoke"/>; the reflected path reports a mismatched argument as a resolution
+        /// failure and records nothing. Any other exception is handled like one thrown by a reflected method
+        /// body: <see cref="Options.InteropOptions.ExceptionHandler"/> decides whether it becomes a
+        /// catchable JavaScript error or propagates to the host. Either way it is raised synchronously
+        /// and never suspends the script.
+        /// </para>
+        /// <para>
+        /// Like <see cref="CreateHostContinuationFunction(string,HostContinuationHandler,int,HostContinuationResultConverter?)"/>,
+        /// creation is rejected on an idle owner turn while the engine has suspended host-continuation
+        /// runs; create the function when no run is suspended, or inside a scoped entry or execution slice.
+        /// Hosts should create these functions while initializing the engine.
+        /// </para>
+        /// </remarks>
+        public Jint.Native.Function.Function CreateHostAwaitableFunction<TResult>(
+            string name,
+            Func<JsValue, JsValue[], TResult> invoke,
+            int length = 0)
+        {
+            if (name is null)
+            {
+                Throw.ArgumentNullException(nameof(name));
+            }
+            if (invoke is null)
+            {
+                Throw.ArgumentNullException(nameof(invoke));
+            }
+            if (length < 0)
+            {
+                Throw.ArgumentOutOfRangeException(nameof(length), "Function length must not be negative.");
+            }
+
+            _engine.VerifyHostContinuationThreadAccess();
+            return new HostAwaitableFunction(
+                _engine,
+                name,
+                typeof(TResult),
+                (thisObject, arguments) => invoke(thisObject, arguments),
+                length);
+        }
+
+        /// <summary>
         /// Event raised when a promise is rejected without a handler (operation = Reject),
         /// or when a handler is added to a previously unhandled rejected promise (operation = Handle).
         /// This implements the HostPromiseRejectionTracker abstract operation from the TC39 spec.

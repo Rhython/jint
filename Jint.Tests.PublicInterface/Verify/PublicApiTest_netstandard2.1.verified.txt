@@ -114,6 +114,7 @@ namespace Jint
             public void AddLazyGlobal(string name, System.Func<Jint.Engine, Jint.Native.JsValue> valueFactory, Jint.Runtime.Descriptors.PropertyFlag flags = 21) { }
             public void AddLazyGlobal<TState>(string name, TState state, System.Func<Jint.Engine, TState, Jint.Native.JsValue> valueFactory, Jint.Runtime.Descriptors.PropertyFlag flags = 21) { }
             public Jint.GlobalSnapshot CaptureGlobalSnapshot() { }
+            public Jint.Native.Function.Function CreateHostAwaitableFunction<TResult>(string name, System.Func<Jint.Native.JsValue, Jint.Native.JsValue[], TResult> invoke, int length = 0) { }
             public Jint.Runtime.Continuations.HostContinuationFunction CreateHostContinuationFunction(string name, Jint.Runtime.Continuations.HostContinuationHandler handler, int length = 0, Jint.Runtime.Continuations.HostContinuationResultConverter? resultConverter = null) { }
             public Jint.Runtime.Continuations.HostContinuationFunction CreateHostContinuationFunction<TRequest, TResult>(string name, System.Func<Jint.Native.JsValue, Jint.Native.JsValue[], TRequest> requestSnapshot, System.Func<TRequest, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> operation, System.Func<Jint.Engine, TResult, Jint.Native.JsValue> resultConverter, int length = 0) { }
             public Jint.Native.Object.ObjectInstance CreateProxy(Jint.Native.Object.ObjectInstance target, Jint.Runtime.Interop.ProxyHandler handler) { }

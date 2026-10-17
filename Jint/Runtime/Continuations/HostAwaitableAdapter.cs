@@ -64,6 +64,99 @@ internal sealed class HostAwaitableAdapter
         return definition == typeof(Task<>) || definition == typeof(ValueTask<>);
     }
 
+    /// <summary>
+    /// Decides, before the host body runs, whether a call whose declared return type is
+    /// <paramref name="returnType"/> is taken over by the implicit host-continuation runtime.
+    /// Shared by reflected CLR methods and <see cref="HostAwaitableFunction"/> so both apply the
+    /// same admission, scope, frame and effect checks. <paramref name="instanceMethod"/> is
+    /// <see langword="false"/> for a static or extension method, which never suspends.
+    /// </summary>
+    internal static HostAwaitableAdapter? ForHostCall(
+        Engine engine,
+        Type? returnType,
+        bool instanceMethod,
+        HostContinuationFrame? hostFrame)
+    {
+        var run = engine.ActiveHostContinuationRun;
+        var scopedAwaitable = engine.InvocationScopeInput is not null && IsAwaitableReturnType(returnType);
+        if (scopedAwaitable
+            && (run is null || hostFrame is null || !instanceMethod))
+        {
+            Throw.Error(engine,
+                "A declared asynchronous CLR method requires a direct host-continuation call with an explicit scope. Synchronous scoped entries and native callbacks cannot start the operation.");
+        }
+        if (run is null || !instanceMethod)
+        {
+            return null;
+        }
+
+        // A typed object converter can own the Task value's conversion, but does not
+        // authorize starting the declared I/O at a forbidden scoped effect boundary.
+        if (scopedAwaitable) VerifyAwaitableEffectBoundary(engine, run, hostFrame);
+
+        if (engine._objectConverterTypeFilter?.Claims(returnType) == true)
+        {
+            // 注册的 converter 可能接管 awaitable 本体时，完整保留普通转换路径。
+            return null;
+        }
+        var adapter = ForReturnType(returnType);
+        if (adapter is null)
+        {
+            if (engine.InvocationScopeInput is not null && IsAwaitableReturnType(returnType))
+            {
+                Throw.Error(engine, "This declared awaitable type is not supported by implicit host continuations.");
+            }
+            return null;
+        }
+
+        if (!scopedAwaitable) VerifyAwaitableEffectBoundary(engine, run, hostFrame);
+        if (adapter.ReturnsJavaScriptValue)
+        {
+            Throw.TypeError(engine.Realm,
+                "An implicit asynchronous CLR method must return CLR data, not JsValue. Use an explicit host-continuation result converter for JavaScript values.");
+        }
+
+        return adapter;
+    }
+
+    private static void VerifyAwaitableEffectBoundary(Engine engine, HostContinuationRun run, HostContinuationFrame? hostFrame)
+    {
+        run.VerifyOwnerThread();
+        if (hostFrame is null
+            || !ReferenceEquals(hostFrame.Run, run)
+            || !ReferenceEquals(engine.ExecutionContext.Suspendable, hostFrame)
+            || hostFrame.IsSuspended
+            || run.IsCompleted)
+        {
+            Throw.Error(engine,
+                "An implicit asynchronous CLR method can only be called from a direct synchronous host-continuation call chain. Native callbacks, getters, async functions, generators, call, apply and bind are not supported.");
+        }
+        hostFrame!.VerifyEffectAllowed();
+    }
+
+    /// <summary>
+    /// Converts the host body's result: an admitted awaitable becomes the frame's pending
+    /// operation, anything else goes through <see cref="JsValue.FromObjectWithType"/> with the
+    /// declared return type.
+    /// </summary>
+    internal static JsValue CompleteHostCall(
+        Engine engine,
+        object? result,
+        Type? returnType,
+        HostAwaitableAdapter? adapter,
+        HostContinuationFrame? hostFrame)
+    {
+        if (adapter is null)
+        {
+            return JsValue.FromObjectWithType(engine, result, returnType);
+        }
+
+        var pending = adapter.Observe(engine, result);
+        var operation = hostFrame!.Run.BeginOperation(pending, adapter.ConvertResult);
+        hostFrame.SetPendingOperation(operation);
+        return JsValue.Undefined;
+    }
+
     internal static HostAwaitableAdapter? ForReturnType(Type? returnType)
     {
         if (returnType is null || returnType.ContainsGenericParameters)
