@@ -896,6 +896,22 @@ return get + '' === ""length,0,1,2,3"";";
     }
 
     /// <summary>
+    /// Freezing or sealing drops the dense backing store, so <c>slice</c> and <c>concat</c> copy through the
+    /// slow lane of <c>ArrayInstance.CopyValues</c>, whose upper bound must be relative to the slice start.
+    /// </summary>
+    [Theory]
+    [InlineData("Object.freeze([1,2,3,4,5]).slice(2)", "[3,4,5]")]
+    [InlineData("Object.freeze([1,'x',3]).slice(1)", "[\"x\",3]")]
+    [InlineData("Object.seal([1,2,3,4,5]).slice(1, 4)", "[2,3,4]")]
+    [InlineData("Object.freeze([1,2,3,4,5]).slice(-2)", "[4,5]")]
+    [InlineData("Object.freeze([1,2,3,4,5]).slice(0)", "[1,2,3,4,5]")]
+    [InlineData("[0].concat(Object.freeze([1,2]), Object.seal([3]))", "[0,1,2,3]")]
+    public void SliceAndConcatOfFrozenOrSealedArrays(string expression, string expected)
+    {
+        new Engine().Evaluate($"JSON.stringify({expression})").AsString().Should().Be(expected);
+    }
+
+    /// <summary>
     /// <c>toReversed</c> and <c>with</c> both build a brand-new array by reading the source per index, so a
     /// dense source admits a bulk copy. Every case here is one the bulk copy cannot express and must
     /// therefore decline: holes (step 5.c / 9.c is a full <c>[[Get]]</c>, which for a missing index reaches

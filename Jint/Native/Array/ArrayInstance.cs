@@ -1994,7 +1994,7 @@ public class ArrayInstance : ObjectInstance, IEnumerable<JsValue>
         else
         {
             // slower version
-            for (uint k = sourceStartIndex; k < length; k++)
+            for (uint k = sourceStartIndex; k < sourceStartIndex + length; k++)
             {
                 if (source.TryGetValue(k, out var subElement))
                 {
