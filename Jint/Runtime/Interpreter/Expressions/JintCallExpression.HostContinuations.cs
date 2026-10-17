@@ -199,6 +199,8 @@ internal sealed partial class JintCallExpression
                                 ? hostFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
                                 : functionInstance is MethodInfoFunction methodInfoFunction
                                     ? methodInfoFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
+                                : functionInstance is HostAwaitableFunction hostAwaitableFunction
+                                    ? hostAwaitableFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
                                     : functionInstance is DelegateWrapper delegateWrapper
                                         ? delegateWrapper.CallWithHostContinuation(thisObject, arguments, hostFrame)
                                     : functionInstance.Call(thisObject, arguments);

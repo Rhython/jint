@@ -7,6 +7,7 @@
 | 场景 | 状态 | 证据 |
 |---|---|---|
 | 普通 CLR 实例方法的四类 Task／ValueTask 返回值自动挂起 | 支持 | `HostContinuationClrMethodTests`、`HostAsyncMethodContinuationTests` |
+| `CreateHostAwaitableFunction` 与同声明类型的 CLR 实例方法逐项等价（同步返回、四类 awaitable 挂起、同步／异步失败、`TypeError` 保留、不可挂起位置拒绝、scoped 调用） | 支持 | `HostAwaitableFunctionTests`、AOT smoke |
 | 冷／热缓存、重载、泛型、继承、方法与参数恰好一次 | 支持 | `SupportsOverloadsGenericsAndInheritedMethods`、`PreservesArgumentCalleeAndBodySideEffectsAcrossRepeatedCalls` |
 | awaitable converter 保守优先、DTO converter owner 线程与注册顺序 | 支持 | `AwaitableConverterKeepsOriginalPath`、`TypedResultConvertersRunInRegistrationOrderOnOwnerThread` |
 | 自定义 ValueTask source 单次消费 | 支持 | `ValueTaskSourceIsConsumedExactlyOnce` |

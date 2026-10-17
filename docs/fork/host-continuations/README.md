@@ -36,6 +36,7 @@ data;
 
 - [HostContinuationTests](../../../Jint.Tests/Runtime/HostContinuationTests.cs)：主流程、线程、严格模式、公开入口与模块调用。
 - [普通 CLR 方法回归](../../../Jint.Tests/Runtime/HostContinuationClrMethodTests.cs) 与 [公开对象绑定测试](../../../Jint.Tests.PublicInterface/HostAsyncMethodContinuationTests.cs)：自动 awaitable、converter 策略与调用资格隔离。
+- [HostAwaitableFunctionTests](../../../Jint.Tests.PublicInterface/HostAwaitableFunctionTests.cs)：宿主绑定参数的可等待函数与反射 CLR 方法的逐项对照。
 - [HostContinuationModuleFailureTests](../../../Jint.Tests/Runtime/HostContinuationModuleFailureTests.cs)：恢复失败、跨入口缓存、self-cycle、多节点 SCC 和 body 恰好一次。
 - [HostContinuationSchedulerFailureTests](../../../Jint.Tests/Runtime/HostContinuationSchedulerFailureTests.cs)：调度器故障与隔离。
 - [HostContinuationResourceCleanupTests](../../../Jint.Tests/Runtime/HostContinuationResourceCleanupTests.cs)：缓冲区、reference、frame 与可达对象释放。

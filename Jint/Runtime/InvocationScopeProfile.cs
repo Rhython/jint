@@ -117,7 +117,7 @@ internal static class InvocationScopeProfile
             ValidateNativeOwner(owner, native, engine);
             return;
         }
-        if (value is HostContinuationFunction or DelegateWrapper or MethodInfoFunction or GetterFunction or SetterFunction)
+        if (value is HostContinuationFunction or HostAwaitableFunction or DelegateWrapper or MethodInfoFunction or GetterFunction or SetterFunction)
         {
             return;
         }

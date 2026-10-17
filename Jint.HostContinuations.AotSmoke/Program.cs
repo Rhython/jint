@@ -200,6 +200,7 @@ try
 
     RunScopedSmoke(engine, scheduler, ownerThreadId, automaticService);
     RunScopedDelegateSmoke(engine, scheduler, ownerThreadId);
+    RunHostAwaitableFunctionSmoke(engine, scheduler);
     return 0;
 }
 catch (Exception exception)
@@ -405,6 +406,24 @@ static void RunScopedDelegateSmoke(Engine engine, OwnerThreadScheduler scheduler
     if (numeric.GetAwaiter().GetResult() != "41:42")
         throw new InvalidOperationException("Value-type awaitable extraction failed without host preservation.");
     Console.WriteLine("DYNAMIC_SCOPE_AWAITABLE_METADATA_AOT_OK:41:42");
+}
+
+// 宿主自行绑定参数的可等待函数：不经反射解析服务方法，按声明返回类型走同一 awaitable 适配器。
+static void RunHostAwaitableFunctionSmoke(Engine engine, OwnerThreadScheduler scheduler)
+{
+    var advanced = engine.Advanced;
+    engine.SetValue("boundTask", advanced.CreateHostAwaitableFunction(
+        "boundTask", static (_, arguments) => Task.FromResult((int) arguments[0].AsNumber() + 1), 1));
+    engine.SetValue("boundValueTask", advanced.CreateHostAwaitableFunction(
+        "boundValueTask", static (_, arguments) => ValueTask.FromResult(arguments[0].AsString()), 1));
+    var scope = engine.Advanced.CreateScope();
+    engine.Execute("function boundRun() { return boundTask(42) + ':' + boundValueTask('value'); }", scope);
+    var completion = engine.InvokeWithHostContinuationsAsync(engine.GetValue("boundRun", scope),
+        JsValue.Undefined, [], scope, scheduler, static (_, value) => value.AsString());
+    scheduler.RunUntil(() => completion.IsCompleted, TimeSpan.FromSeconds(10));
+    if (completion.GetAwaiter().GetResult() != "43:value")
+        throw new InvalidOperationException("Host awaitable function smoke result is incorrect.");
+    Console.WriteLine("HOST_AWAITABLE_FUNCTION_AOT_OK:43:value");
 }
 
 internal sealed class AutomaticService(int ownerThreadId)

@@ -98,6 +98,32 @@ Task<string> completion = engine.EvaluateWithHostContinuationsAsync(
 
 这种便利入口使用普通反射式 CLR interop，不消除 NativeAOT 的成员保留要求，也不会让服务实例自动变成线程安全对象。精确控制转换、服务边界或 NativeAOT 时仍推荐下面的强类型入口。
 
+## 2.0 宿主自行绑定参数的可等待函数
+
+源生成器等自行转换参数的宿主，可以不经反射把成员暴露为与 CLR 实例方法等价的函数：
+
+```csharp
+var load = engine.Advanced.CreateHostAwaitableFunction<Task<string>>(
+    "load",
+    (thisObject, arguments) => ((Service) ((IObjectWrapper) thisObject).Target).LoadAsync(arguments[0].AsString()),
+    length: 1);
+```
+
+`TResult` 就是被包装成员的声明返回类型，行为与 `SetValue` 暴露的、声明返回 `TResult` 的普通实例方法逐项一致：
+
+- `invoke` 在调用处同步执行，接收 `this` 与参数数组，不得保留该数组。
+- `TResult` 为 `Task`、`Task<T>`、`ValueTask`、`ValueTask<T>` 时，与反射路径共用同一套准入、scope、frame 与 effect 校验和 awaitable 适配器（已完成任务也经后续 turn、ValueTask 单次消费、异步失败注回原调用点、结果按 `T` 转换、拒绝 `JsValue` 结果）；不可挂起的位置在执行 `invoke` 之前拒绝；不在 continuation run 中时按 `JsValue.FromObjectWithType` 转换（`TaskInterop` 行为不变），例外是 scoped 同步入口：与反射路径一致，声明返回 awaitable 的调用在执行 `invoke` 前直接抛 `Error`，不做转换。
+- 其他 `TResult` 同步返回，按 `JsValue.FromObjectWithType(engine, result, typeof(TResult))` 转换。
+- `invoke` 同步抛出的 `JavaScriptException` 原样传播，保留 `TypeError` 等错误类型；其他异常与反射方法体抛出的相同，经 `Options.Interop.ExceptionHandler` 决定转为可捕获的 JS 错误或传播给宿主。两者都在调用处同步抛出，不挂起。
+
+- 创建时与 `CreateHostContinuationFunction` 一样校验 owner 线程访问：引擎存在挂起的 run 时，不能在空闲 owner turn 上创建，须在没有挂起 run 时、或在 scoped 入口／执行片内创建。建议宿主在引擎初始化阶段预先创建。
+
+与反射路径的差异：
+
+- 参数由 `invoke` 自行转换，因此不可挂起位置的拒绝发生在参数转换之前。
+- `invoke` 抛出的 `JavaScriptException` 完全不经过 `Options.Interop.ExceptionHandler`；反射路径会调用 handler（例如记日志），在 `CatchClrExceptions` 下还会改包成普通 `Error`。
+- `invoke` 自行转换参数失败抛出的 `TypeError`，在 continuation run 中会记一次 `HostContinuationFailurePhase.Operation` 诊断，即使脚本 catch 住；反射路径的参数不匹配属于解析失败，不记诊断。
+
 ## 2.1 显式强类型 NativeAOT 友好宿主函数
 
 ```csharp

@@ -17,6 +17,8 @@
 
 [smoke 程序](../../../Jint.HostContinuations.AotSmoke/Program.cs) 仅对暴露的服务方法使用 `DynamicDependency`，对字符串及整数 Task／ValueTask 的 scoped continuation 实际提取结果，不手工保留 awaitable 成员。业务仍应为服务、DTO 和反射绑定制定保留策略；任意动态泛型方法及未知 awaitable 类型不在该适配器的准入合同中。
 
+`CreateHostAwaitableFunction<TResult>` 由宿主自行绑定参数，不反射解析服务方法；awaitable 结果仍由同一适配器按 `TResult` 提取。
+
 自动绑定不会替代显式 request/result converter 的 NativeAOT 优势，也不会静默处理 `Task<JsValue>`。普通对象方法和显式强类型函数应分别建立真实原生 smoke。
 
 ## 正常构建、发布和执行
@@ -43,7 +45,7 @@ dotnet publish Jint.HostContinuations.AotSmoke/Jint.HostContinuations.AotSmoke.c
 ./artifacts/publish/Jint.HostContinuations.AotSmoke/release_linux-x64/Jint.HostContinuations.AotSmoke
 ```
 
-路径遵循仓库默认 artifacts 输出配置；若自行覆盖输出路径，应执行实际 publish 目录中的程序。程序预期打印 `HOST_CONTINUATION_AOT_OK:sent:payload` 和 `HOST_CONTINUATION_CLR_METHOD_AOT_OK:task:value-task:undefined:undefined`；共享函数 smoke 还输出 `SHARED_SCRIPT_RUNTIME_AOT_OK:a:17:b:27`。必须同时检查 publish、运行退出码及真实输出，不能仅凭存在二进制判断成功。每个目标 RID 都需独立发布和运行，这些命令不声明任何平台已经验证。
+路径遵循仓库默认 artifacts 输出配置；若自行覆盖输出路径，应执行实际 publish 目录中的程序。程序预期打印 `HOST_CONTINUATION_AOT_OK:sent:payload` 和 `HOST_CONTINUATION_CLR_METHOD_AOT_OK:task:value-task:undefined:undefined`；共享函数 smoke 还输出 `SHARED_SCRIPT_RUNTIME_AOT_OK:a:17:b:27`，宿主绑定参数的可等待函数输出 `HOST_AWAITABLE_FUNCTION_AOT_OK:43:value`。必须同时检查 publish、运行退出码及真实输出，不能仅凭存在二进制判断成功。每个目标 RID 都需独立发布和运行，这些命令不声明任何平台已经验证。
 
 ## Smoke 的保留和警告边界
 
