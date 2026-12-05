@@ -251,7 +251,6 @@ public sealed partial class HostScopeContinuationTests
     [InlineData("function run() { return new Map([['x', 1]]).forEach(wait); }")]
     [InlineData("function run() { return new Uint8Array([1]).map(wait); }")]
     [InlineData("function run() { return Iterator.from([1]).map(wait).toArray(); }")]
-    [InlineData("function run() { return wait`text`; }")]
     [InlineData("function run() { class C extends wait() {} return C; }")]
     [InlineData("function run() { class C { [wait()]() {} } return C; }")]
     [InlineData("function run() { class C { static value = wait(); } return C; }")]
@@ -272,6 +271,30 @@ public sealed partial class HostScopeContinuationTests
         Assert.Throws<Jint.Runtime.JavaScriptException>(() => result.GetAwaiter().GetResult());
         Assert.Equal(0, requests);
         Assert.Equal(0, operations);
+        Assert.Null(engine.Advanced.CurrentInvocationScope);
+        Assert.Null(engine.HostContinuationFailure);
+    });
+
+    [Fact]
+    public Task ScopedHostTagSuspendsLikeDirectCall() => DedicatedThread.RunAsync(() =>
+    {
+        using var engine = new Engine();
+        using var scheduler = new OwnerScheduler();
+        var requests = 0;
+        engine.SetValue("wait", engine.Advanced.CreateHostContinuationFunction<string, string>(
+            "wait", (_, args) =>
+            {
+                requests++;
+                return ((JsArray) args[0])[0].AsString() + args[1].ToString();
+            },
+            static (request, _) => ValueTask.FromResult(request + ":" + "done"), static (_, value) => JsString.Create(value)));
+        var parent = engine.Advanced.CreateScope();
+        engine.Execute(Engine.PrepareScript("function run() { return wait`text${1}`; }"), parent);
+        var child = Child(engine, parent, "A");
+        var result = engine.InvokeWithHostContinuationsAsync(engine.GetValue("run", parent), JsValue.Undefined, [], child, scheduler, static (_, value) => value.AsString());
+        scheduler.RunUntil(() => result.IsCompleted);
+        Assert.Equal("text1:done", result.GetAwaiter().GetResult());
+        Assert.Equal(1, requests);
         Assert.Null(engine.Advanced.CurrentInvocationScope);
         Assert.Null(engine.HostContinuationFailure);
     });

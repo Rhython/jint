@@ -638,7 +638,9 @@ public partial class Engine
         /// <summary>
         /// Creates a strongly typed, NativeAOT-friendly host-continuation function. The request
         /// snapshot is produced on the owner thread; only the CLR request/result cross the async
-        /// boundary, and the JavaScript result is reconstructed on the owner thread.
+        /// boundary, and the JavaScript result is reconstructed on the owner thread. A
+        /// <see cref="JavaScriptException"/> thrown by <paramref name="requestSnapshot"/> reaches the
+        /// script unchanged; any other exception it throws surfaces as an <c>Error</c>.
         /// </summary>
         public HostContinuationFunction CreateHostContinuationFunction<TRequest, TResult>(
             string name,

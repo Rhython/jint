@@ -361,6 +361,11 @@ internal sealed class HostOperation
                 exception = requestFailure.InnerException!;
             }
             _run.Engine.ReportHostContinuationFailure(_run, phase, exception);
+            if (phase == HostContinuationFailurePhase.Request && exception is JavaScriptException scriptError)
+            {
+                // 请求快照在 owner 线程上抛出的脚本错误原样交回脚本，保留 TypeError 等错误类型。
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(scriptError).Throw();
+            }
             Throw.FromClrException(engine, exception);
         }
 
