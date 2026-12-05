@@ -165,7 +165,7 @@ var loadResource = engine.Advanced.CreateHostContinuationFunction<string, Resour
     length: 1);
 ```
 
-显式宿主函数仅允许从已保存恢复位置的直接调用表达式进入，普通同步脚本函数链内的直接调用也属于此范围。把函数直接传给 `[1].map(host)`，或经 `host.call`／`host.apply`／`host.bind`／`Reflect.apply` 等 native 转调，都会在 `requestSnapshot` 和 operation 启动前拒绝；非泛型入口同样在 handler 执行前拒绝。拒绝可由 JavaScript `catch` 捕获，不会把宿主结果注入外层 native 调用。详见 [支持矩阵](SUPPORTED-SURFACE.md)。
+显式宿主函数仅允许从已保存恢复位置的直接调用表达式或标签模板进入，普通同步脚本函数链内的直接调用也属于此范围。把函数直接传给 `[1].map(host)`，或经 `host.call`／`host.apply`／`host.bind`／`Reflect.apply` 等 native 转调，都会在 `requestSnapshot` 和 operation 启动前拒绝；非泛型入口同样在 handler 执行前拒绝。拒绝可由 JavaScript `catch` 捕获，不会把宿主结果注入外层 native 调用。详见 [支持矩阵](SUPPORTED-SURFACE.md)。
 
 参数初始化（包括参数中的 computed key、default 及其调用的普通 helper）和解构过程内部也暂不允许隐式 effect。拒绝发生在宿主函数启动前，不留下同步完成 operation 的恢复投递，外层捕获后可继续合法调用。解构 RHS 中的直接调用仍可先挂起，得到真实结果后再处理 pattern；不含 effect 的默认值和解构保持原语义。此限制不回滚拒绝前已经执行的普通 JS 副作用。
 

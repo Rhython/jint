@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Jint.Native;
 using Jint.Native.Function;
 using Jint.Native.Object;
+using Jint.Runtime.Continuations;
 using Jint.Runtime.Descriptors;
 using Environment = Jint.Runtime.Environments.Environment;
 
@@ -15,6 +16,7 @@ internal sealed class JintTaggedTemplateExpression : JintExpression
     private readonly JintExpression _tagIdentifier;
     private readonly JintTemplateLiteralExpression _quasi;
     private readonly bool _isTailPosition;
+    private readonly object _hostCallStateKey = new();
 
     public JintTaggedTemplateExpression(TaggedTemplateExpression expression) : base(expression)
     {
@@ -28,6 +30,19 @@ internal sealed class JintTaggedTemplateExpression : JintExpression
     {
         var engine = context.Engine;
         var suspendable = engine.ExecutionContext.Suspendable;
+        var hostFrame = suspendable as HostContinuationFrame;
+        if (hostFrame is { IsResuming: true }
+            && hostFrame.Data.TryGet(_hostCallStateKey, out HostCallSuspendData? hostCallData))
+        {
+            // 标签调用本身挂起过：插值与标签都已求值完毕，只取回调用结果。
+            var resumed = JintCallExpression.ResumeHostCall(engine, hostFrame, hostCallData!, _hostCallStateKey, this, _tagIdentifier);
+            if (!hostFrame.IsSuspended)
+            {
+                InvocationScopeProfile.ValidateValue(engine, resumed);
+            }
+            return resumed;
+        }
+
         ref readonly var expressions = ref _quasi._expressions;
 
         // null for a tag that is not callable, which is an error only after the substitutions
@@ -58,6 +73,14 @@ internal sealed class JintTaggedTemplateExpression : JintExpression
             if (tagger is not null)
             {
                 InvocationScopeProfile.ValidateCallable(engine, (JsValue) tagger);
+            }
+            if (hostFrame is not null && ReferenceEquals(tagger, engine.Realm.Intrinsics.Eval))
+            {
+                if (tagValue is Reference evalReference)
+                {
+                    engine._referencePool.Return(evalReference);
+                }
+                Throw.Error(engine, "Eval is not supported inside an implicit host-continuation call chain.");
             }
 
             // https://tc39.es/ecma262/#sec-evaluatecall steps 1-2: property references call with
@@ -119,6 +142,11 @@ internal sealed class JintTaggedTemplateExpression : JintExpression
             foreach (var argument in args) InvocationScopeProfile.ValidateValue(engine, argument);
         }
 
+        if (hostFrame is not null)
+        {
+            return CallWithHostContinuation(engine, hostFrame, tagger, thisObject, args);
+        }
+
         if (ScriptFunction.CanPrepareTailCall(context, _isTailPosition)
             && tagger is ScriptFunction tailTarget)
         {
@@ -151,6 +179,36 @@ internal sealed class JintTaggedTemplateExpression : JintExpression
         // the last substitution left its own node here
         context.LastSyntaxElement = _expression;
         Throw.TypeError(context.Engine.Realm, "Argument must be callable");
+    }
+
+    // 与普通调用表达式的续体路径相同：可挂起的标签在此挂起，恢复时由 EvaluateInternal 开头取回结果。
+    private JsValue CallWithHostContinuation(
+        Engine engine,
+        HostContinuationFrame hostFrame,
+        ICallable tagger,
+        JsValue thisObject,
+        JsValue[] args)
+    {
+        HostOperation? pendingOperation;
+        HostContinuationFrame? pendingChild;
+        JsValue result;
+        try
+        {
+            result = JintCallExpression.InvokeHostContinuationTarget(
+                engine, hostFrame, (JsValue) tagger, thisObject, args, _tagIdentifier, out pendingOperation, out pendingChild);
+        }
+        finally
+        {
+            engine._jsValueArrayPool.ReturnArray(args);
+        }
+
+        if (JintCallExpression.SuspendHostCall(hostFrame, _hostCallStateKey, this, data: null, pendingOperation, pendingChild))
+        {
+            return result;
+        }
+
+        InvocationScopeProfile.ValidateValue(engine, result);
+        return result;
     }
 
     /// <summary>

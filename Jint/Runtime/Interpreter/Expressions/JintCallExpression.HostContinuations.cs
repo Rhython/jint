@@ -18,7 +18,7 @@ internal sealed partial class JintCallExpression
         if (hostFrame.IsResuming && hostFrame.Data.TryGet(_hostCallStateKey, out hostCallData)
             && hostCallData!.Stage is HostCallSuspendStage.Operation or HostCallSuspendStage.Child)
         {
-            return ResumeHostCall(context, hostFrame, hostCallData);
+            return ResumeHostCall(engine, hostFrame, hostCallData, _hostCallStateKey, this, _calleeExpression);
         }
 
         object reference;
@@ -164,8 +164,8 @@ internal sealed partial class JintCallExpression
             return func;
         }
 
-        HostOperation? pendingOperation = null;
-        HostContinuationFrame? pendingChild = null;
+        HostOperation? pendingOperation;
+        HostContinuationFrame? pendingChild;
         JsValue result;
         try
         {
@@ -179,54 +179,8 @@ internal sealed partial class JintCallExpression
                 ThrowReferenceNotFunction(referenceRecord, reference, engine);
             }
             InvocationScopeProfile.ValidateCallable(engine, func);
-
-            if (IsFunctionFlagged(func))
-            {
-                var functionInstance = Unsafe.As<Function>(func);
-                var callStack = engine.CallStack;
-                var recursionDepth = callStack.Push(functionInstance, _calleeExpression, engine.ExecutionContext);
-                if (recursionDepth > engine._maxRecursionDepth)
-                {
-                    Throw.RecursionDepthOverflowException(callStack);
-                }
-                try
-                {
-                    result = functionInstance is ScriptFunction { CanUseHostContinuation: true } scriptFunction
-                        ? scriptFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
-                        : functionInstance is ScriptFunction otherScriptFunction
-                            ? otherScriptFunction.CallWithStackFrame(thisObject, arguments)
-                            : functionInstance is HostContinuationFunction hostFunction
-                                ? hostFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
-                                : functionInstance is MethodInfoFunction methodInfoFunction
-                                    ? methodInfoFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
-                                : functionInstance is HostAwaitableFunction hostAwaitableFunction
-                                    ? hostAwaitableFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
-                                    : functionInstance is DelegateWrapper delegateWrapper
-                                        ? delegateWrapper.CallWithHostContinuation(thisObject, arguments, hostFrame)
-                                    : functionInstance.Call(thisObject, arguments);
-                }
-                finally
-                {
-                    callStack.TryPop(out _);
-                }
-            }
-            else
-            {
-                result = Unsafe.As<ICallable>(func).Call(thisObject, arguments);
-            }
-
-            if (hostFrame.TryTakePendingOperation(out var operation))
-            {
-                pendingOperation = operation;
-            }
-            else if (hostFrame.TryTakePendingChild(out var child))
-            {
-                pendingChild = child;
-            }
-            else if (hostFrame.IsSuspended)
-            {
-                Throw.InvalidOperationException("A host continuation frame suspended without an operation or child logical frame.");
-            }
+            result = InvokeHostContinuationTarget(
+                engine, hostFrame, func, thisObject, arguments, _calleeExpression, out pendingOperation, out pendingChild);
         }
         catch
         {
@@ -242,24 +196,8 @@ internal sealed partial class JintCallExpression
             engine._referencePool.Return(referenceRecord);
         }
 
-        if (pendingOperation is not null)
+        if (SuspendHostCall(hostFrame, _hostCallStateKey, this, hostCallData, pendingOperation, pendingChild))
         {
-            hostCallData ??= hostFrame.Data.GetOrCreate<HostCallSuspendData>(_hostCallStateKey);
-            hostCallData.ClearCallTarget();
-            hostCallData.Stage = HostCallSuspendStage.Operation;
-            hostCallData.Operation = pendingOperation;
-            hostFrame.TrackSuspendedOperation(pendingOperation);
-            hostFrame.Suspend(this);
-            return result;
-        }
-        if (pendingChild is not null)
-        {
-            hostCallData ??= hostFrame.Data.GetOrCreate<HostCallSuspendData>(_hostCallStateKey);
-            hostCallData.ClearCallTarget();
-            hostCallData.Stage = HostCallSuspendStage.Child;
-            hostCallData.ChildFrame = pendingChild;
-            hostFrame.TrackSuspendedChild(pendingChild);
-            hostFrame.Suspend(this);
             return result;
         }
 
@@ -267,16 +205,117 @@ internal sealed partial class JintCallExpression
         return result;
     }
 
-    private JsValue ResumeHostCall(EvaluationContext context, HostContinuationFrame hostFrame, HostCallSuspendData data)
+    // 调用已解析并通过准入的目标，并取出它在当前 frame 留下的挂起操作或子 frame。
+    internal static JsValue InvokeHostContinuationTarget(
+        Engine engine,
+        HostContinuationFrame hostFrame,
+        JsValue func,
+        JsValue thisObject,
+        JsValue[] arguments,
+        JintExpression calleeExpression,
+        out HostOperation? pendingOperation,
+        out HostContinuationFrame? pendingChild)
     {
-        var engine = context.Engine;
+        JsValue result;
+        if (IsFunctionFlagged(func))
+        {
+            var functionInstance = Unsafe.As<Function>(func);
+            var callStack = engine.CallStack;
+            var recursionDepth = callStack.Push(functionInstance, calleeExpression, engine.ExecutionContext);
+            if (recursionDepth > engine._maxRecursionDepth)
+            {
+                Throw.RecursionDepthOverflowException(callStack);
+            }
+            try
+            {
+                result = functionInstance is ScriptFunction { CanUseHostContinuation: true } scriptFunction
+                    ? scriptFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
+                    : functionInstance is ScriptFunction otherScriptFunction
+                        ? otherScriptFunction.CallWithStackFrame(thisObject, arguments)
+                        : functionInstance is HostContinuationFunction hostFunction
+                            ? hostFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
+                            : functionInstance is MethodInfoFunction methodInfoFunction
+                                ? methodInfoFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
+                            : functionInstance is HostAwaitableFunction hostAwaitableFunction
+                                ? hostAwaitableFunction.CallWithHostContinuation(thisObject, arguments, hostFrame)
+                                : functionInstance is DelegateWrapper delegateWrapper
+                                    ? delegateWrapper.CallWithHostContinuation(thisObject, arguments, hostFrame)
+                                : functionInstance.Call(thisObject, arguments);
+            }
+            finally
+            {
+                callStack.TryPop(out _);
+            }
+        }
+        else
+        {
+            result = Unsafe.As<ICallable>(func).Call(thisObject, arguments);
+        }
+
+        pendingChild = null;
+        if (hostFrame.TryTakePendingOperation(out pendingOperation))
+        {
+            return result;
+        }
+        if (hostFrame.TryTakePendingChild(out pendingChild))
+        {
+            return result;
+        }
+        if (hostFrame.IsSuspended)
+        {
+            Throw.InvalidOperationException("A host continuation frame suspended without an operation or child logical frame.");
+        }
+        return result;
+    }
+
+    // 有挂起操作或子 frame 时把它记入 stateKey 的挂起数据，并以 suspensionNode 为恢复点挂起当前 frame。
+    internal static bool SuspendHostCall(
+        HostContinuationFrame hostFrame,
+        object stateKey,
+        object suspensionNode,
+        HostCallSuspendData? data,
+        HostOperation? pendingOperation,
+        HostContinuationFrame? pendingChild)
+    {
+        if (pendingOperation is not null)
+        {
+            data ??= hostFrame.Data.GetOrCreate<HostCallSuspendData>(stateKey);
+            data.ClearCallTarget();
+            data.Stage = HostCallSuspendStage.Operation;
+            data.Operation = pendingOperation;
+            hostFrame.TrackSuspendedOperation(pendingOperation);
+            hostFrame.Suspend(suspensionNode);
+            return true;
+        }
+        if (pendingChild is not null)
+        {
+            data ??= hostFrame.Data.GetOrCreate<HostCallSuspendData>(stateKey);
+            data.ClearCallTarget();
+            data.Stage = HostCallSuspendStage.Child;
+            data.ChildFrame = pendingChild;
+            hostFrame.TrackSuspendedChild(pendingChild);
+            hostFrame.Suspend(suspensionNode);
+            return true;
+        }
+        return false;
+    }
+
+    // 恢复在 suspensionNode 处挂起的调用；stateKey 与 calleeExpression 由所属调用点提供。
+    internal static JsValue ResumeHostCall(
+        Engine engine,
+        HostContinuationFrame hostFrame,
+        HostCallSuspendData data,
+        object stateKey,
+        object suspensionNode,
+        JintExpression calleeExpression)
+    {
         if (data.Stage == HostCallSuspendStage.Operation)
         {
             var operation = data.Operation
                 ?? throw new InvalidOperationException("The suspended host call has no operation.");
-            hostFrame.Data.Clear(_hostCallStateKey);
+            hostFrame.Data.Clear(stateKey);
             hostFrame.ReleaseSuspendedOperation(operation);
-            hostFrame.ConsumeResumePoint(this);
+            hostFrame.ConsumeResumePoint(suspensionNode);
             return operation.ConsumeAndConvert(engine);
         }
         if (data.Stage != HostCallSuspendStage.Child || data.ChildFrame is null)
@@ -288,7 +327,7 @@ internal sealed partial class JintCallExpression
         var function = childFrame.Function
             ?? throw new InvalidOperationException("The suspended child frame has no script function.");
         var callStack = engine.CallStack;
-        var recursionDepth = callStack.Push(function, _calleeExpression, engine.ExecutionContext);
+        var recursionDepth = callStack.Push(function, calleeExpression, engine.ExecutionContext);
         if (recursionDepth > engine._maxRecursionDepth)
         {
             Throw.RecursionDepthOverflowException(callStack);
@@ -301,9 +340,9 @@ internal sealed partial class JintCallExpression
         }
         catch
         {
-            hostFrame.Data.Clear(_hostCallStateKey);
+            hostFrame.Data.Clear(stateKey);
             hostFrame.ReleaseSuspendedChild(childFrame);
-            hostFrame.ConsumeResumePoint(this);
+            hostFrame.ConsumeResumePoint(suspensionNode);
             throw;
         }
         finally
@@ -312,13 +351,13 @@ internal sealed partial class JintCallExpression
         }
         if (childFrame.IsSuspended)
         {
-            hostFrame.Suspend(this);
+            hostFrame.Suspend(suspensionNode);
             return JsValue.Undefined;
         }
 
-        hostFrame.Data.Clear(_hostCallStateKey);
+        hostFrame.Data.Clear(stateKey);
         hostFrame.ReleaseSuspendedChild(childFrame);
-        hostFrame.ConsumeResumePoint(this);
+        hostFrame.ConsumeResumePoint(suspensionNode);
         return result;
     }
 

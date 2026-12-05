@@ -722,6 +722,131 @@ public sealed class HostContinuationTests
         Assert.Equal(2, engine.Evaluate("1 + 1").AsNumber());
     }
 
+    [Fact]
+    public void HostTagSuspendsAndKeepsTemplateObjectIdentity()
+    {
+        using var scheduler = new ManualOwnerScheduler();
+        var engine = new Engine();
+        var templates = new List<JsValue>();
+        var receivers = new List<JsValue>();
+        var query = engine.Advanced.CreateHostContinuationFunction<string, string>(
+            "query",
+            (thisObject, arguments) =>
+            {
+                templates.Add(arguments[0]);
+                receivers.Add(thisObject);
+                var strings = (JsArray) arguments[0];
+                return strings[0].AsString() + "?" + strings[1].AsString() + "|" + arguments[1];
+            },
+            static (request, _) => new ValueTask<string>("rows(" + request + ")"),
+            static (_, result) => JsString.Create(result));
+        engine.SetValue("query", query);
+
+        var task = engine.EvaluateWithHostContinuationsAsync(
+            """
+            const db = { query };
+            let effects = 0;
+            function run(value) { return db.query`n >= ${(effects++, value)} end`; }
+            const results = [];
+            for (let i = 1; i <= 2; i++) results.push(run(i));
+            results.join(',') + ':' + effects;
+            """,
+            scheduler,
+            static (_, value) => value.AsString());
+
+        scheduler.RunUntil(() => task.IsCompleted, TestTimeout);
+
+        Assert.Equal("rows(n >= ? end|1),rows(n >= ? end|2):2", task.GetAwaiter().GetResult());
+        Assert.Equal(2, templates.Count);
+        Assert.Same(templates[0], templates[1]);
+        var db = engine.Evaluate("db");
+        Assert.All(receivers, receiver => Assert.Same(db, receiver));
+    }
+
+    [Fact]
+    public void SuspendedInterpolationThenSuspendingTagResumeWithoutReplay()
+    {
+        using var scheduler = new ManualOwnerScheduler();
+        var engine = new Engine();
+        var requests = new Queue<PendingRequest>();
+        engine.SetValue("host", CreateDeferredStringHost(engine, scheduler, requests));
+        engine.SetValue("tag", engine.Advanced.CreateHostContinuationFunction(
+            "tag",
+            (_, arguments, _) =>
+            {
+                var strings = (JsArray) arguments[0];
+                var text = string.Join(",", strings.Select(static value => value.AsString()));
+                var request = new PendingRequest("tag", text + "|" + arguments[1] + "|" + arguments[2]);
+                requests.Enqueue(request);
+                return new ValueTask<object?>(request.Completion.Task);
+            },
+            resultConverter: static (_, value) => JsString.Create((string) value!)));
+
+        var task = engine.EvaluateWithHostContinuationsAsync(
+            """
+            let tagGets = 0;
+            let effects = 0;
+            const holder = { get tag() { tagGets++; return tag; } };
+            function wrap(strings, value) { return host('wrap:' + value) + strings[0]; }
+            let direct = holder.tag`a${effects++}b${host('x')}c`;
+            let nested = wrap`!${effects++}`;
+            direct + ':' + nested + ':' + tagGets + ':' + effects;
+            """,
+            scheduler,
+            static (_, value) => value.AsString());
+
+        CompleteNext(requests, "host", "x", "X");
+        scheduler.RunUntil(() => task.IsCompleted || requests.Count == 1, TestTimeout);
+        CompleteNext(requests, "tag", "a,b,c|0|X", "tagged");
+        scheduler.RunUntil(() => task.IsCompleted || requests.Count == 1, TestTimeout);
+        CompleteNext(requests, "host", "wrap:1", "W");
+        scheduler.RunUntil(() => task.IsCompleted, TestTimeout);
+
+        Assert.Equal("tagged:W!:1:2", task.GetAwaiter().GetResult());
+        Assert.Empty(requests);
+    }
+
+    [Fact]
+    public void RequestSnapshotTypeErrorReachesScriptUnchanged()
+    {
+        using var scheduler = new ManualOwnerScheduler();
+        var engine = new Engine();
+        var operations = 0;
+        engine.SetValue("batch", engine.Advanced.CreateHostContinuationFunction<int, int>(
+            "batch",
+            (_, _) => throw new JavaScriptException(engine.Intrinsics.TypeError, "batch requires a non-empty array of statements."),
+            (request, _) =>
+            {
+                operations++;
+                return new ValueTask<int>(request);
+            },
+            static (_, result) => JsNumber.Create(result)));
+
+        var task = engine.EvaluateWithHostContinuationsAsync(
+            "try { batch([]); 'no error'; } catch (e) { (e instanceof TypeError) + ':' + e.message; }",
+            scheduler,
+            static (_, value) => value.AsString());
+
+        scheduler.RunUntil(() => task.IsCompleted, TestTimeout);
+
+        Assert.Equal("true:batch requires a non-empty array of statements.", task.GetAwaiter().GetResult());
+        Assert.Equal(0, operations);
+    }
+
+    [Fact]
+    public void HostTagIsRejectedOutsideHostContinuationRun()
+    {
+        using var scheduler = new ManualOwnerScheduler();
+        var engine = new Engine();
+        var requests = new Queue<PendingRequest>();
+        engine.SetValue("host", CreateDeferredStringHost(engine, scheduler, requests));
+
+        var message = engine.Evaluate("try { host`x`; 'no error'; } catch (e) { e.message; }").AsString();
+
+        Assert.Contains("direct synchronous call chain", message, StringComparison.Ordinal);
+        Assert.Empty(requests);
+    }
+
     private static HostContinuationFunction CreateDeferredStringHost(
         Engine engine,
         ManualOwnerScheduler scheduler,

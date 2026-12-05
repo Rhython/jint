@@ -22,6 +22,8 @@
 | 解构 RHS 挂起后再开始 pattern 处理、普通初始化结束后恢复 effect 权限 | 支持 | `SupportedInitializationRestoresEffectPermission` |
 | `arguments` 对象跨挂起 | 支持 | `PreservesArgumentsObjectAcrossSuspension` |
 | 循环内重复挂起 | 支持 | `SupportsRepeatedSuspensionInsideLoop` |
+| 标签模板的标签按直接调用挂起（宿主函数、awaitable、脚本函数作标签），标签与已求值插值不重放，模板对象身份不变 | 支持 | `HostTagSuspendsAndKeepsTemplateObjectIdentity`、`SuspendedInterpolationThenSuspendingTagResumeWithoutReplay`、`ScopedHostTagSuspendsLikeDirectCall` |
+| 泛型入口 `requestSnapshot` 抛出的 `JavaScriptException` 原样到达脚本 | 支持 | `RequestSnapshotTypeErrorReachesScriptUnchanged` |
 | `new` 的 constructor getter 和已求值参数不重放 | 支持 | `PreservesConstructorGetterAndArgumentsBeforeNew` |
 | operation 异常注入原调用点 | 支持 | `InjectsHostFailureAtOriginalCallAndRunsFinallyOnce` |
 | `catch/finally`，finally 恰好一次 | 支持 | 同上 |
@@ -81,7 +83,7 @@
 - dynamic `import()` 与隐式 host effect 的组合；
 - ShadowRealm；
 - explicit resource management (`using`/`await using`) 与隐式 host effect 交叉；
-- 极深递归、tail-call 相关路径；
+- 极深递归、tail-call 相关路径；续体路径（含标签模板）进入脚本函数不做栈余量检查，开启 `StackOverflowGuard` 时极深递归会使进程栈溢出而非抛 RangeError；
 - 多线程同时执行 Engine（多个 run 挂起并由 owner 串行恢复已支持）；
 - continuation 状态序列化或跨进程恢复。
 
