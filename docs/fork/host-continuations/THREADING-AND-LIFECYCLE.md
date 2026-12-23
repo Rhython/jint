@@ -115,4 +115,6 @@ frame 保持活动不代表已异常退出的表达式可以继续保留资源�
 
 Jint 的 `StackGuard.RunOnEmptyStack` 会在线程池栈执行并同步等待。implicit run 中这会违反固定 owner 线程，因此在 native stack 耗尽时明确拒绝，而不是迁移。应用需要设置合理递归深度并避免依赖极深 CLR 递归。
 
+开启 `StackOverflowGuard`（且未设置 `MaxExecutionStackCount`）时，隐式调用链首次进入和恢复脚本函数都检查剩余栈，不足时抛可捕获的 RangeError。恢复时检查失败的函数不再进入函数体，其 `catch`／`finally` 不执行，异常交给调用方。`LimitRecursion` 按函数定义计数，多个函数互调的总深度可达其倍数，不能代替这项检查。
+
 世代、身份、故障分级及参数所有权的完整合同见[共享运行时交付说明](SHARED-RUNTIME.md)。

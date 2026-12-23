@@ -114,6 +114,7 @@ internal sealed partial class JintCallExpression
 
         if (engine.InvocationScopeInput is not null)
         {
+            var admitted = false;
             try
             {
                 // Resolve and admit the actual callable before argument expressions can
@@ -124,27 +125,35 @@ internal sealed partial class JintCallExpression
                     func = resolved;
                 }
                 InvocationScopeProfile.ValidateCallable(engine, func);
+                admitted = true;
             }
-            catch
+            finally
             {
-                ClearHostArgumentCallData(hostFrame, hostCallData);
-                engine._referencePool.Return(referenceRecord);
-                throw;
+                if (!admitted)
+                {
+                    ClearHostArgumentCallData(hostFrame, hostCallData);
+                    engine._referencePool.Return(referenceRecord);
+                }
             }
         }
 
         JsValue[] arguments;
         bool rented;
+        // 以下清理都放在 finally 而不是 catch 后重抛，理由见 ScriptFunction.ExecuteHostContinuationFrame。
+        var evaluated = false;
         try
         {
             arguments = _arguments.ArgumentListEvaluation(context, this, out rented);
+            evaluated = true;
         }
-        catch
+        finally
         {
-            // 参数恢复中的异常也可能被当前 frame 的 JS catch 捕获，不能留下旧调用目标。
-            ClearHostArgumentCallData(hostFrame, hostCallData);
-            engine._referencePool.Return(referenceRecord);
-            throw;
+            if (!evaluated)
+            {
+                // 参数恢复中的异常也可能被当前 frame 的 JS catch 捕获，不能留下旧调用目标。
+                ClearHostArgumentCallData(hostFrame, hostCallData);
+                engine._referencePool.Return(referenceRecord);
+            }
         }
         if (hostFrame.IsSuspended)
         {
@@ -167,6 +176,7 @@ internal sealed partial class JintCallExpression
         HostOperation? pendingOperation;
         HostContinuationFrame? pendingChild;
         JsValue result;
+        var invoked = false;
         try
         {
             if (!func.IsObject()
@@ -181,14 +191,14 @@ internal sealed partial class JintCallExpression
             InvocationScopeProfile.ValidateCallable(engine, func);
             result = InvokeHostContinuationTarget(
                 engine, hostFrame, func, thisObject, arguments, _calleeExpression, out pendingOperation, out pendingChild);
-        }
-        catch
-        {
-            ClearHostArgumentCallData(hostFrame, hostCallData);
-            throw;
+            invoked = true;
         }
         finally
         {
+            if (!invoked)
+            {
+                ClearHostArgumentCallData(hostFrame, hostCallData);
+            }
             if (rented)
             {
                 engine._jsValueArrayPool.ReturnArray(arguments);
@@ -334,20 +344,27 @@ internal sealed partial class JintCallExpression
         }
 
         JsValue result;
+        var resumed = false;
         try
         {
             result = function.ResumeHostContinuation(childFrame);
-        }
-        catch
-        {
-            hostFrame.Data.Clear(stateKey);
-            hostFrame.ReleaseSuspendedChild(childFrame);
-            hostFrame.ConsumeResumePoint(suspensionNode);
-            throw;
+            resumed = true;
         }
         finally
         {
-            callStack.TryPop(out _);
+            try
+            {
+                if (!resumed)
+                {
+                    hostFrame.Data.Clear(stateKey);
+                    hostFrame.ReleaseSuspendedChild(childFrame);
+                    hostFrame.ConsumeResumePoint(suspensionNode);
+                }
+            }
+            finally
+            {
+                callStack.TryPop(out _);
+            }
         }
         if (childFrame.IsSuspended)
         {

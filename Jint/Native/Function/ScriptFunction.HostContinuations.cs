@@ -73,8 +73,12 @@ public sealed partial class ScriptFunction
         JsCallArguments arguments)
     {
         var contextActive = true;
+        var completed = false;
         try
         {
+            // 首次进入与恢复都在此检查剩余栈；MaxRecursionDepth 按函数定义计数，管不到多个函数互调的总深度。
+            _engine._stackGuard.EnsureStackHeadroom();
+
             var context = _engine._evaluationContext;
             var result = frame.Definition!.EvaluateHostContinuationBody(
                 context,
@@ -88,6 +92,7 @@ public sealed partial class ScriptFunction
                 frame.CaptureContext(_engine.ExecutionContext);
                 _engine.LeaveExecutionContext();
                 contextActive = false;
+                completed = true;
                 return Undefined;
             }
 
@@ -104,18 +109,25 @@ public sealed partial class ScriptFunction
             }
 
             frame.Complete(value);
+            completed = true;
             return value;
-        }
-        catch
-        {
-            frame.Abort();
-            throw;
         }
         finally
         {
-            if (contextActive)
+            // 每层调用都经过这里，不用 catch 后重抛：重抛占用的栈要到整个异常派发结束才释放，深递归会在展开途中溢出。
+            try
             {
-                _engine.LeaveExecutionContext();
+                if (!completed)
+                {
+                    frame.Abort();
+                }
+            }
+            finally
+            {
+                if (contextActive)
+                {
+                    _engine.LeaveExecutionContext();
+                }
             }
         }
     }

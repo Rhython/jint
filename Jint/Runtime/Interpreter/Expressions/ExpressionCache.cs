@@ -100,23 +100,28 @@ internal sealed class ExpressionCache
         }
 
         int nextIndex;
+        // 实参里的调用会逐层嵌套，清理放在 finally 而不是 catch 后重抛，避免深递归在异常展开途中耗尽栈。
+        var built = false;
         try
         {
             nextIndex = BuildArguments(context, arguments, startIndex);
+            built = true;
         }
-        catch
+        finally
         {
-            suspendable?.Data.Clear(key);
-            if (suspendData is not null)
+            if (!built)
             {
-                suspendData.Cleanup(context.Engine);
+                suspendable?.Data.Clear(key);
+                if (suspendData is not null)
+                {
+                    suspendData.Cleanup(context.Engine);
+                }
+                else
+                {
+                    Array.Clear(arguments, 0, arguments.Length);
+                    context.Engine._jsValueArrayPool.ReturnArray(arguments);
+                }
             }
-            else
-            {
-                Array.Clear(arguments, 0, arguments.Length);
-                context.Engine._jsValueArrayPool.ReturnArray(arguments);
-            }
-            throw;
         }
 
         if (context.IsSuspended())
@@ -330,22 +335,26 @@ internal sealed class ExpressionCache
         }
 
         int nextIndex;
+        var built = false;
         try
         {
             nextIndex = BuildArgumentsWithSpreads(context, target, startIndex);
+            built = true;
         }
-        catch
+        finally
         {
-            suspendable?.Data.Clear(key);
-            if (suspendData is not null)
+            if (!built)
             {
-                suspendData.Cleanup(context.Engine);
+                suspendable?.Data.Clear(key);
+                if (suspendData is not null)
+                {
+                    suspendData.Cleanup(context.Engine);
+                }
+                else
+                {
+                    target.Clear();
+                }
             }
-            else
-            {
-                target.Clear();
-            }
-            throw;
         }
 
         if (context.IsSuspended())
