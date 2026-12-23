@@ -364,6 +364,9 @@ internal sealed class JintMemberExpression : JintExpression, Jint.Runtime.Contin
                     // JintUpdateExpression, JintAssignmentExpression (both forms),
                     // DestructuringPatternAssignmentExpression and JintTaggedTemplateExpression - a new
                     // consumer of an evaluated member reference owes one too.
+                    //
+                    // 作废先前异常退出遗留的条目，见 SuspendDataDictionary.Clear。
+                    suspendable?.Data.Clear(this);
                     return context.Engine._referencePool.Rent(JsValue.Undefined, JsValue.Undefined, strict, thisValue: null);
                 }
                 if (ReferenceEquals(ShortCircuited, baseReference))

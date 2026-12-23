@@ -65,6 +65,8 @@ internal sealed class JintTaggedTemplateExpression : JintExpression
             {
                 // _tagIdentifier (e.g. a member expression) suspended; that expression
                 // owns its own resume handling. Don't proceed with sentinel data.
+                // 作废先前异常退出遗留的条目，见 SuspendDataDictionary.Clear。
+                suspendable?.Data.Clear(this);
                 return JsValue.Undefined;
             }
 

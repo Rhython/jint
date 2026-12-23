@@ -739,6 +739,8 @@ internal abstract class JintBinaryExpression : JintExpression
             left = _left.GetValue(context);
             if (context.IsSuspended())
             {
+                // 作废先前异常退出遗留的条目，见 SuspendDataDictionary.Clear。
+                suspendable?.Data.Clear(this);
                 right = JsValue.Undefined;
                 return false;
             }

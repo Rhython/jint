@@ -6,6 +6,7 @@ using Jint.Native.Function;
 using Jint.Native.Iterator;
 using Jint.Native.Object;
 using Jint.Native.Promise;
+using Jint.Runtime.Continuations;
 using Jint.Runtime.Descriptors;
 using Jint.Runtime.Environments;
 using Jint.Runtime.Interop;
@@ -336,10 +337,18 @@ internal sealed class JintForInForOfStatement : JintIterationStatement<Statement
             engine.PutValue(lhs, value);
         }
 
-        var exprValue = _right.GetValue(context);
-        if (_tdzNames != null)
+        JsValue exprValue;
+        try
         {
-            engine.UpdateLexicalEnvironment(oldEnv);
+            exprValue = _right.GetValue(context);
+        }
+        finally
+        {
+            // 右侧抛出的异常可能被同一函数内的 catch 捕获，TDZ 环境不能留到循环之外。
+            if (_tdzNames != null)
+            {
+                engine.UpdateLexicalEnvironment(oldEnv);
+            }
         }
 
         // Check if execution suspended during the right-hand-side evaluation (e.g., await in array)
@@ -682,6 +691,10 @@ internal sealed class JintForInForOfStatement : JintIterationStatement<Statement
                                     lhsAsyncData.CurrentValue = valueForResume;
                                     lhsAsyncData.AccumulatedValue = v;
                                 }
+                                else if (suspendable is HostContinuationFrame lhsHostFrame)
+                                {
+                                    SaveHostIteration(lhsHostFrame, iteratorRecord, v, valueForResume, iterationEnv, oldEnv, lhsBindingComplete: false);
+                                }
                                 completionType = CompletionType.Return;
                                 return new Completion(CompletionType.Return, suspendable?.SuspendedValue ?? nextValue, _statement!);
                             }
@@ -944,6 +957,11 @@ internal sealed class JintForInForOfStatement : JintIterationStatement<Statement
                 // Check for suspension - if suspended, we need to exit the loop
                 if (context.IsSuspended())
                 {
+                    if (suspendable is HostContinuationFrame hostFrame)
+                    {
+                        SaveHostIteration(hostFrame, iteratorRecord, v, valueForResume, iterationEnv, oldEnv, lhsBindingComplete: true);
+                    }
+
                     // Iterator is already saved in suspend data, just exit
                     close = false; // Don't close - we'll resume
                     var suspendedValue = suspendable?.SuspendedValue ?? result.Value;
@@ -1042,6 +1060,27 @@ internal sealed class JintForInForOfStatement : JintIterationStatement<Statement
 
             engine.UpdateLexicalEnvironment(oldEnv);
         }
+    }
+
+    /// <summary>
+    /// 宿主 continuation 帧以返回方式挂起，循环在离开前保存当前迭代；恢复时沿用同一迭代器与迭代环境，
+    /// 不重新求值右侧表达式，也不重放已完成的步进。
+    /// </summary>
+    private void SaveHostIteration(
+        HostContinuationFrame frame,
+        IteratorInstance iteratorRecord,
+        JsValue accumulatedValue,
+        JsValue currentValue,
+        DeclarativeEnvironment? iterationEnv,
+        Environment outerEnv,
+        bool lhsBindingComplete)
+    {
+        var data = frame.Data.GetOrCreate<ForOfSuspendData>(this, iteratorRecord);
+        data.AccumulatedValue = accumulatedValue;
+        data.CurrentValue = currentValue;
+        data.IterationEnv = iterationEnv;
+        data.OuterEnv = outerEnv;
+        data.LhsBindingComplete = lhsBindingComplete;
     }
 
     /// <summary>

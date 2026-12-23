@@ -39,4 +39,30 @@ internal static class MaySuspendVisitor
 
         return false;
     }
+
+    /// <summary>
+    /// 求值是否可能在当前帧内执行直接调用或标签模板；嵌套函数体属于自己的帧，不计入。
+    /// </summary>
+    internal static bool MayCall(Node node)
+    {
+        if (node.Type is NodeType.CallExpression or NodeType.TaggedTemplateExpression)
+        {
+            return true;
+        }
+
+        if (node.Type is NodeType.FunctionDeclaration or NodeType.FunctionExpression or NodeType.ArrowFunctionExpression)
+        {
+            return false;
+        }
+
+        foreach (var childNode in node.ChildNodes)
+        {
+            if (MayCall(childNode))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

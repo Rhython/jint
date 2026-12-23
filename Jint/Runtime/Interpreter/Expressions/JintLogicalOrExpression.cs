@@ -29,6 +29,8 @@ internal sealed class JintLogicalOrExpression : JintExpression
             // Check for generator suspension after evaluating left operand
             if (context.IsSuspended())
             {
+                // 作废先前异常退出遗留的条目，见 SuspendDataDictionary.Clear。
+                suspendable?.Data.Clear(this);
                 return left;
             }
         }

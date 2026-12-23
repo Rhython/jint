@@ -780,6 +780,11 @@ internal sealed class SuspendDataDictionary
 
     /// <summary>
     /// Clears suspend data for the given key when the construct completes.
+    /// <para>
+    /// 只在求值右侧（参数、下标、分支）时登记条目的表达式，在左侧（被调用方、对象侧、测试）挂起时也要调用：
+    /// 这个位置不登记条目，而右侧先前抛出的异常会让上一次求值的条目遗留在同一个键下，
+    /// 不清除的话恢复时会取回旧值并跳过左侧。
+    /// </para>
     /// </summary>
     public void Clear(object key)
     {

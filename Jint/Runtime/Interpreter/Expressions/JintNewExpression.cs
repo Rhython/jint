@@ -55,6 +55,8 @@ internal sealed class JintNewExpression : JintExpression, Jint.Runtime.Continuat
 
         if (context.IsSuspended())
         {
+            // 作废先前异常退出遗留的条目，见 SuspendDataDictionary.Clear。
+            hostFrame?.Data.Clear(_hostNewStateKey);
             return jsValue;
         }
         InvocationScopeProfile.ValidateCallable(engine, jsValue);

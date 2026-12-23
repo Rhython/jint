@@ -112,6 +112,8 @@ internal sealed class JintAssignmentExpression : JintExpression
             // resolved base, so a side-effecting object expression still runs once.
             if (context.IsSuspended())
             {
+                // 作废先前异常退出遗留的条目，见 SuspendDataDictionary.Clear。
+                suspendable?.Data.Clear(this);
                 engine._referencePool.Return(leftTarget as Reference);
                 return JsValue.Undefined;
             }
@@ -1025,6 +1027,8 @@ internal sealed class JintAssignmentExpression : JintExpression
                 // the right-hand side from being evaluated on this pass and again on the resume.
                 if (context.IsSuspended())
                 {
+                    // 作废先前异常退出遗留的条目，见 SuspendDataDictionary.Clear。
+                    suspendable?.Data.Clear(this);
                     engine._referencePool.Return(leftTarget as Reference);
                     return JsValue.Undefined;
                 }
