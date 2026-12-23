@@ -2,7 +2,7 @@
 
 ## 上游基点与差异
 
-本 fork 基于上游 [`v4.17.0`](https://github.com/sebastienros/jint/releases/tag/v4.17.0)，基点提交为 `f0e4cbb55467b6e168c9da6392e402e8b3e65c2f`。仓库根 [README](../../README.md) 的正文保留上游说明；此目录集中说明 fork 的差异，不把 fork 功能宣称为上游 API。
+本 fork 基于上游 [`v4.18.2`](https://github.com/sebastienros/jint/releases/tag/v4.18.2)，基点提交为 `3670c1bdad156f150bee7f1b397c6e02a1927e70`。仓库根 [README](../../README.md) 的正文保留上游说明；此目录集中说明 fork 的差异，不把 fork 功能宣称为上游 API。
 
 打包身份为 `Mono.Jint`，预发布版本带 `mono-shared-runtime` 后缀；程序集及命名空间保持 `Jint`，不能与普通上游包同时引用。源码提交与验证记录见[共享运行时交付说明](host-continuations/SHARED-RUNTIME.md)。
 
