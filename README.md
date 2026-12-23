@@ -6,7 +6,7 @@
 
 # Jint
 
-> 本仓库是基于上游 `v4.17.0` 的 fork，增加实验性宿主 continuation，运行时目标为 `netstandard2.1`、`net8.0`、`net10.0`。详情见 [fork 说明](docs/fork/README.md)。下文保留原上游说明，其中旧目标框架支持描述不代表此 fork 的运行时兼容范围。
+> 本仓库是基于上游 `v4.18.2` 的 fork，增加实验性宿主 continuation，运行时目标为 `netstandard2.1`、`net8.0`、`net10.0`。详情见 [fork 说明](docs/fork/README.md)。下文保留原上游说明，其中旧目标框架支持描述不代表此 fork 的运行时兼容范围。
 
 Jint is a __Javascript interpreter__ for .NET which can run on __any modern .NET platform__ as it supports .NET Standard 2.0 and .NET 4.6.2 targets (and later).
 
