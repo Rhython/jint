@@ -234,6 +234,33 @@ public sealed class HostContinuationTests
     }
 
     [Fact]
+    public void KeepsArgumentsMappedForClosureAfterSuspendedCallReturns()
+    {
+        using var scheduler = new ManualOwnerScheduler();
+        var engine = new Engine();
+        var requests = new Queue<PendingRequest>();
+        engine.SetValue("host", CreateDeferredStringHost(engine, scheduler, requests));
+
+        var task = engine.EvaluateWithHostContinuationsAsync(
+            """
+            function f(a) {
+                let args = arguments;
+                host('request');
+                return { set: v => { a = v; }, get: () => args[0] };
+            }
+            let captured = f('before');
+            captured.set('after');
+            captured.get();
+            """,
+            scheduler,
+            static (_, value) => value.AsString());
+
+        CompleteNext(requests, "host", "request", "answer");
+        scheduler.RunUntil(() => task.IsCompleted, TestTimeout);
+        Assert.Equal("after", task.GetAwaiter().GetResult());
+    }
+
+    [Fact]
     public void SupportsRepeatedSuspensionInsideLoop()
     {
         using var scheduler = new ManualOwnerScheduler();
