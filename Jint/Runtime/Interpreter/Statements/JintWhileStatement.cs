@@ -80,17 +80,19 @@ internal sealed class JintWhileStatement : JintIterationStatement<WhileStatement
                     context.Engine.Debugger.OnStep(_test._expression);
                 }
 
-                if (!_test.GetBooleanValue(context))
-                {
-                    // GetBooleanValue returns false for both actual false condition
-                    // and suspended evaluation (async/generator); check which case
-                    if (context.IsSuspended())
-                    {
-                        var suspendable = context.Engine.ExecutionContext.Suspendable;
-                        var suspendedValue = suspendable?.SuspendedValue ?? JsValue.Undefined;
-                        return new Completion(CompletionType.Return, suspendedValue, _statement);
-                    }
+                var testHeld = _test.GetBooleanValue(context);
 
+                // 挂起时测试返回的只是占位值，可能为真；与 JintForStatement 一样先判断挂起，再使用结果，
+                // 否则会在已挂起的帧中多执行一次循环体的首条语句。
+                if (context.IsSuspended())
+                {
+                    var suspendable = context.Engine.ExecutionContext.Suspendable;
+                    var suspendedValue = suspendable?.SuspendedValue ?? JsValue.Undefined;
+                    return new Completion(CompletionType.Return, suspendedValue, _statement);
+                }
+
+                if (!testHeld)
+                {
                     return new Completion(CompletionType.Normal, v, _statement);
                 }
             }

@@ -2,6 +2,7 @@ using Jint.Collections;
 using Jint.Native;
 using Jint.Native.Function;
 using Jint.Native.Object;
+using Jint.Runtime.Continuations;
 using Jint.Runtime.Descriptors;
 
 namespace Jint.Runtime.Interpreter.Expressions;
@@ -46,6 +47,9 @@ internal sealed class JintObjectExpression : JintExpression
     // so evaluating the values can never suspend this frame and the shape-backed build is safe
     // even inside a generator/async function. Computed only when _canBuildFast.
     private readonly bool _valuesCannotSuspend;
+
+    // 宿主 continuation 帧没有 yield/await 语法标记，值中任意直接调用都可能挂起；仅在 _canBuildFast 时计算。
+    private readonly bool _valuesMaySuspendHostFrame;
 
     // True when the general build path (BuildObjectNormal) should seed its target in incremental
     // shape-building mode: every property is a spread or a plain init data property (whose stores flow
@@ -206,6 +210,8 @@ internal sealed class JintObjectExpression : JintExpression
                     _valuesCannotSuspend = false;
                     break;
                 }
+
+                _valuesMaySuspendHostFrame |= MaySuspendVisitor.MayCall(valueExpressions[i]);
             }
         }
     }
@@ -254,7 +260,8 @@ internal sealed class JintObjectExpression : JintExpression
         // shape and a flat slot array — no per-property PropertyDescriptor, no dictionary. Duplicate-keyed
         // literals (e.g. { a:1, a:2 }) and literals whose values may suspend mid-build fall through to the
         // general dictionary path below.
-        if (_fastKeysDistinct && _fastKeysShapeable && (suspendable is null || _valuesCannotSuspend))
+        if (_fastKeysDistinct && _fastKeysShapeable
+            && (suspendable is null || (_valuesCannotSuspend && (!_valuesMaySuspendHostFrame || suspendable is not HostContinuationFrame))))
         {
             return BuildObjectFastShapeBacked(context, engine);
         }
