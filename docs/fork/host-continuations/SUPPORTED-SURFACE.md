@@ -86,7 +86,8 @@
 - dynamic `import()` 与隐式 host effect 的组合；
 - ShadowRealm；
 - explicit resource management (`using`/`await using`) 与隐式 host effect 交叉；
-- 极深递归、tail-call 相关路径；续体路径（含标签模板）进入脚本函数不做栈余量检查，开启 `StackOverflowGuard` 时极深递归会使进程栈溢出而非抛 RangeError；
+- 极深递归中挂起、tail-call 相关路径；
+- 宿主函数同步回调脚本并继续递归：每层宿主边界仍会捕获后重抛，不能被脚本捕获的异常（如递归超限）展开时逐层占用栈；
 - 多线程同时执行 Engine（多个 run 挂起并由 owner 串行恢复已支持）；
 - continuation 状态序列化或跨进程恢复。
 
