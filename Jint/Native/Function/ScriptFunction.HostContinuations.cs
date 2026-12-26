@@ -33,7 +33,7 @@ public sealed partial class ScriptFunction
         }
 
         var definition = _functionDefinition!;
-        var state = definition.Initialize();
+        var state = definition.BuiltState ?? definition.InitializeOrThrowRangeError(_realm);
         var frame = parentFrame.CreateChild(this, definition, state);
         var localEnv = PrepareForOrdinaryCall(Undefined, state, _strict, frame);
 

@@ -184,12 +184,6 @@ internal sealed partial class JintCallExpression : JintExpression, Jint.Runtime.
 
         if (!context.Engine._stackGuard.TryEnterOnCurrentStack())
         {
-            if (context.Engine.ActiveHostContinuationRun is not null || context.Engine.InvocationScopeInput is not null)
-            {
-                Throw.RangeError(
-                    context.Engine.Realm,
-                    "The implicit host-continuation runtime cannot migrate JavaScript execution to another CLR thread when the native stack is exhausted.");
-            }
             return StackGuard.RunOnEmptyStack(EvaluateOnEmptyStack, context);
         }
 

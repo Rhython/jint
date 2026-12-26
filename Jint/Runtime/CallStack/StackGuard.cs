@@ -257,6 +257,14 @@ internal sealed class StackGuard
             Throw.RangeError(_engine.Realm, "Maximum call stack size exceeded");
         }
 
+        // 隐式宿主 continuation 与带 scope 的执行固定在 owner 线程，调用和深层语法的探针都不能换到别的线程。
+        if (_engine.ActiveHostContinuationRun is not null || _engine.InvocationScopeInput is not null)
+        {
+            Throw.RangeError(
+                _engine.Realm,
+                "The implicit host-continuation runtime cannot migrate JavaScript execution to another CLR thread when the native stack is exhausted.");
+        }
+
         return false;
     }
 
