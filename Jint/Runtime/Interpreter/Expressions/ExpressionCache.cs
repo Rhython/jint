@@ -20,7 +20,7 @@ internal sealed class ExpressionCache
         if (arguments.Length == 0)
         {
             _fullyCached = true;
-            _expressions = [];
+            _expressions = Array.Empty<JsValue>();
             return;
         }
 
@@ -59,6 +59,20 @@ internal sealed class ExpressionCache
                 }
             }
         }
+
+        if (_fullyCached)
+        {
+            // ArgumentListEvaluation hands this array to the callee as is, so it has to really be a JsValue[]:
+            // a span over an object[] posing as one throws ArrayTypeMismatchException, and under NativeAOT
+            // dispatching IEnumerable<JsValue> on it fails fast.
+            var values = new JsValue[_expressions.Length];
+            for (var i = 0; i < values.Length; i++)
+            {
+                values[i] = (JsValue) _expressions[i]!;
+            }
+
+            _expressions = values;
+        }
     }
 
     public JsValue[] ArgumentListEvaluation(EvaluationContext context, object key, out bool rented)
@@ -66,6 +80,7 @@ internal sealed class ExpressionCache
         rented = false;
         if (_fullyCached)
         {
+            // always allocated as JsValue[] by Initialize, the cast only skips the type check
             return Unsafe.As<JsValue[]>(_expressions);
         }
 
