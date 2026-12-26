@@ -395,7 +395,8 @@ public sealed partial class HostScopeContinuationTests
             scheduler.WaitForCallback();
             var callback = scheduler.TakeCallback();
             DedicatedThread.Run(callback);
-            Assert.True(probe.Task.IsCompleted);
+            // 对外的任务在线程池上转换结果，回调返回时未必已经完成。
+            Assert.True(SpinWait.SpinUntil(() => probe.Task.IsCompleted, TimeSpan.FromSeconds(10)));
             // The wrong thread publishes the task fault; it cannot touch the JS frames.
             // The next owner entry cleans them before reporting the disabled runtime.
             Assert.Throws<InvalidOperationException>(() => engine.GetValue("anything", parent));
