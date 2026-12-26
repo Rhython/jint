@@ -79,6 +79,7 @@ internal sealed class ExpressionCache
         rented = false;
         if (_fullyCached)
         {
+            // always allocated as JsValue[] by Initialize, the cast only skips the type check
             return Unsafe.As<JsValue[]>(_expressions);
         }
 

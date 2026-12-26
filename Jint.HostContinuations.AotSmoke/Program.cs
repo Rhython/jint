@@ -130,6 +130,16 @@ try
 
     Console.WriteLine("HOST_CONTINUATION_AOT_OK:" + result);
 
+    // 实参全为常量时直接交出调用点缓存的数组；它若不是真正的 JsValue[]，下面的枚举会使原生进程退出。
+    engine.SetValue("join", new Jint.Runtime.Interop.ClrFunction(engine, "join",
+        static (_, arguments) => string.Join(",", arguments.Select(static x => x.ToString()))));
+    var constantArguments = engine.Evaluate("join() + '|' + join(1, 'x')").AsString();
+    if (constantArguments != "|1,x")
+    {
+        throw new InvalidOperationException($"Unexpected constant arguments: {constantArguments}");
+    }
+    Console.WriteLine("CONSTANT_ARGUMENTS_AOT_OK:" + constantArguments);
+
     var automaticService = CreateAutomaticService(ownerThreadId);
     engine.SetValue("automatic", automaticService);
     var automaticCompletion = engine.EvaluateWithHostContinuationsAsync(
