@@ -154,7 +154,9 @@ public sealed class HostContinuationResourceCleanupTests
         Assert.Equal("a1b2", task.GetAwaiter().GetResult());
         Assert.Equal(2, calls);
         Assert.Equal("eval:a,primitive:a,eval:b,primitive:b", engine.Evaluate("events.join(',')").AsString());
-        AssertAdditionChainCleared(additionData, buffer);
+        // 恢复时条目已从挂起数据中取出，缓冲区的归还由求值路径负责。
+        Assert.False(run.Root.Data.TryGetForTesting<AdditionChainSuspendData>(static _ => true, out _));
+        Assert.All(buffer, static value => Assert.Null(value));
         AssertReturnedOnce(engine, buffer);
     }
 
