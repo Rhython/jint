@@ -166,6 +166,9 @@ public sealed class HostContinuationRecoveryTests
     [InlineData("const o = { k0: 1, k1: 2 }; for (const i of [0, 1]) { try { o[ask('k' + i)] += ask(5, i === 0); } catch { } } return JSON.stringify(o);", "{\"k0\":1,\"k1\":7}")]
     [InlineData("function P(v) { this.v = v; } let s = ''; for (const i of [0, 1]) { try { s += new (ask(P))(ask('v', i === 0)).v; } catch { s += '!'; } } return s;", "!v")]
     [InlineData("const o = { t: (q, ...v) => v.join() }; let s = ''; for (const i of [0, 1]) { try { s += ask(o).t`${ask('a' + i)}${ask('b', i === 0)}`; } catch { s += '!'; } } return s;", "!a1,b")]
+    // 字符串 += 右侧挂起期间，先前取走的别名与闭包看到的文本不变，左侧取挂起前的值。
+    [InlineData("let s = 'a'; const seen = []; const read = () => s; for (const i of [0, 1, 2]) { s += 'x'; seen.push(s); s += ask('b' + i); seen.push(read()); } return seen.join();", "ax,axb0,axb0x,axb0xb1,axb0xb1x,axb0xb1xb2")]
+    [InlineData("let s = 'a'; s += 'b'; const o = { p: s }; const add = v => { s += v; return ask(v); }; s += add('c'); o.p += ask('d'); return s + '|' + o.p;", "abc|abd")]
     // 循环头失败后，被循环变量遮蔽的外层变量仍可读取。
     [InlineData("const v = 'outer'; try { for (const v of ask('head', true)) { } } catch { } return v;", "outer")]
     public void SuspendedEvaluationMatchesSynchronousEvaluation(string body, string expected)
@@ -215,6 +218,17 @@ public sealed class HostContinuationRecoveryTests
 
         Assert.Equal(expected, task.GetAwaiter().GetResult());
         Assert.Equal(synchronousTrace, trace);
+    }
+
+    /// <summary>
+    /// 超过 256 层的表达式会在求值途中探测剩余栈，挂起与恢复都要经过这些探针。
+    /// </summary>
+    [Fact]
+    public void DeeplyNestedExpressionResumesWithoutReplay()
+    {
+        var source = "let n = 0; const one = () => { n++; return 1; }; return "
+            + string.Concat(Enumerable.Repeat("(one() - ", 400)) + "ask(7)" + new string(')', 400) + " + ':' + n;";
+        SuspendedEvaluationMatchesSynchronousEvaluation(source, "7:400");
     }
 
     [Theory]
